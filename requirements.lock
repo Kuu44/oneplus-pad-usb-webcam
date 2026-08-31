@@ -1,0 +1,9 @@
+# Windows x64 / CPython 3.12 wheels downloaded by scripts/Install-VideoCam.ps1.
+# Every wheel is pinned and checked against the SHA-256 below before pip sees it.
+av==15.0.0 \
+    --hash=sha256:383f1b57520d790069d85fc75f43cfa32fca07f5fb3fb842be37bd596638602c
+numpy==2.2.6 \
+    --hash=sha256:c1f9540be57940698ed329904db803cf7a402f3fc200bfe599334c9bd84a40b2
+pyvirtualcam==0.14.0 \
+    --hash=sha256:7191e7ed01494962b263e5b2f044b7bf15de19b7d2213d67595adcdc8cd5a1f5
+

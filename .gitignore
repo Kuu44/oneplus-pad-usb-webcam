@@ -1,0 +1,39 @@
+# Installer runtime and downloaded binaries
+runtime/
+
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.venv/
+venv/
+env/
+ENV/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+
+# Local logs and generated artifacts
+*.log
+*.tmp
+logs/
+artifacts/
+dist/
+build/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Operating-system junk
+.DS_Store
+Thumbs.db
+Desktop.ini
