@@ -18,11 +18,14 @@ connection, stream, and recovery state.
 VideoCam provides a native Windows GUI and `.exe` for starting and monitoring
 the OPD2203 front-camera bridge. It publishes the camera as OBS Virtual Camera
 over a physical USB path, with minimal latency and resource use as design goals.
-The GUI also provides an optional local 320×180 preview sampled at up to 4 fps,
-and can minimize to the Windows notification area while leaving an active
-camera session running. Success means that the user can identify the authorized
-tablet, select and start the front-camera stream, see its state and errors, and
-stop it safely.
+The v1.0.0 GUI is a wide USB camera slate/equipment console with an immersive
+dark title bar, brand/status/Settings header, three route modules, a right
+Actions rail, lower Signal and Preview bays, an About rail, and Help/About
+footer anchors. It also provides an optional local 320×180 preview sampled at
+up to 4 fps and can minimize to the Windows notification area while leaving an
+active camera session running. Success means that the user can identify the
+authorized tablet, select and start the front-camera stream, see its state and
+errors, and stop it safely.
 
 ## Positioning
 
@@ -41,7 +44,16 @@ OPD2203 with a physical USB data cable and USB debugging enabled. OBS Studio's
 Virtual Camera driver is a separately installed and registered Windows
 component; OBS does not need to be open for VideoCam to remain useful for
 connection, device, stream, and diagnostic status. The GUI is packaged as a
-native `.exe` and reuses the installed local runtime.
+native `.exe` and reuses the installed local runtime. The final v1.0.0 native
+shell is 95,232 bytes with FileVersion/ProductVersion 1.0.0.0.
+
+## v1.0.0 Release usage
+
+The v1.0.0 release bundle is available from
+<https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.0>. Download
+and extract it, run `Install.cmd` once, then open
+`dist\VideoCam\VideoCam.exe`. This is a release bundle, not a standalone
+one-file executable; `runtime\` and `src\` must remain beside the executable.
 
 ## Capabilities and Constraints
 
@@ -51,8 +63,12 @@ native `.exe` and reuses the installed local runtime.
 - Show an optional local 320×180 preview at up to 4 fps through a bounded named
   memory-map channel. Preview failure must not stop or alter the OBS camera
   path, and the preview must not create a second camera stream.
+- Use the selected wide equipment-console hierarchy: brand/status/Settings
+  header, Device -> Front Camera -> OBS Virtual Camera route modules, right
+  Actions rail, lower Signal/Preview bays, About rail, Help/About footer, and
+  immersive dark title bar.
 - Keep the active bridge available from the notification area. The tray menu
-  exposes status, Show VideoCam, Start or Stop, Options, and Exit. Minimize and
+  exposes status, Show VideoCam, Start camera, Stop camera, Options, and Exit. Minimize and
   tray Exit use the same cleanup-confirming lifecycle as the window X.
 - Keep Start's visual state truthful: a verified connected-and-idle session
   uses the safety-orange enabled treatment; status checks, transitions,
@@ -74,7 +90,7 @@ native `.exe` and reuses the installed local runtime.
   recovery, and process/pipe waits have finite time limits.
 - Keep the app useful when OBS is not open by exposing local diagnostics and
   stream state independently from OBS availability.
-- A current stale recovery state exists and must be surfaced, handled, and
+- If a stale recovery state exists, it must be surfaced, handled, and
   recoverable. It must not be hidden or removed by an unscoped cleanup action.
 - Cleanup failures are remembered by the GUI and retained session state stays
   visible until scoped cleanup succeeds. A remembered failure blocks a new
@@ -105,9 +121,15 @@ native `.exe` and reuses the installed local runtime.
   its 320×180 preview displayed the front-camera input, and the user manually
   confirmed Start and Stop. This is acceptance evidence for the tested setup,
   not a long-duration benchmark.
-- The native Windows build produced `dist\VideoCam\VideoCam.exe` at 78,336
-  bytes. This is the application shell; the installed Python runtime remains a
-  separate dependency.
+- The final native Windows build produced `dist\VideoCam\VideoCam.exe` at
+  95,232 bytes with FileVersion/ProductVersion 1.0.0.0. This is the
+  application shell; the installed Python runtime remains a separate
+  dependency.
+- The selected slate-console render was reviewed as a visual artifact. It has
+  not been physically streamed, so the prior camera and preview evidence does
+  not establish physical streaming for this redesigned render.
+- The final audit found no retained recovery state. If one appears in a later
+  session, the conditional recovery behavior above applies.
 - One short local A/B sample measured about 20.6% of one CPU core and 90.7 MiB
   working set with preview enabled, versus about 18.4% and 85.9 MiB with
   preview disabled. The observed delta was about +2.2 percentage points of one

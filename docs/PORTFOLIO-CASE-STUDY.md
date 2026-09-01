@@ -4,8 +4,8 @@
 
 VideoCam turns the front camera of a tested OnePlus Pad OPD2203 into an OBS
 Virtual Camera on Windows through a local, physical-USB path. The project
-adds a small native control surface, an optional local preview, and
-notification-area continuity without duplicating the video engine.
+adds a wide native USB camera slate/equipment console, an optional local
+preview, and notification-area continuity without duplicating the video engine.
 
 This case study describes the public [Kuu44/oneplus-pad-usb-webcam
 repository](https://github.com/Kuu44/oneplus-pad-usb-webcam). It does not claim
@@ -23,6 +23,8 @@ stop behavior difficult to read at a glance.
 ## Constraints
 
 - Release 1 supports exactly the tested OnePlus Pad model `OPD2203`.
+- The public release is v1.0.0. Its native shell is 95,232 bytes with
+  FileVersion/ProductVersion `1.0.0.0`.
 - The tablet must use an authorized physical USB data connection with USB
   debugging enabled. TCP/IP ADB, Wi-Fi video, and LAN streaming are out of
   scope.
@@ -67,11 +69,12 @@ layer:
 - `scripts/Build-VideoCamApp.ps1` compiles the shell to
   `dist\VideoCam\VideoCam.exe` and runs the shell self-test.
 
-The current verified shell is 78,336 bytes. It deliberately reuses the
-repository's `runtime\.venv` and `src` tree. That keeps the GUI small and avoids
-a second copy of the Python, scrcpy, and FFmpeg stack. It also means
-the artifact is not a standalone installer yet: the user must run
-`Install.cmd` and keep the repository runtime beside the executable.
+The final verified shell is 95,232 bytes with FileVersion/ProductVersion
+`1.0.0.0`. It deliberately reuses the repository's `runtime\.venv` and `src`
+tree. That keeps the GUI small and avoids a second copy of the Python, scrcpy,
+and FFmpeg stack. The v1.0.0 artifact is a release bundle, not a standalone
+one-file executable: the user must run `Install.cmd` once and keep `runtime\`
+and `src\` beside `dist\VideoCam\VideoCam.exe`.
 
 ## Reliability and safety decisions
 
@@ -105,29 +108,41 @@ well as a video problem:
 
 ## Product and interaction design
 
-The interface follows the “USB camera slate” direction in [`DESIGN.md`](../DESIGN.md):
-a graphite/gunmetal instrument surface, a warm signal panel, and one clear
-Device → Front Camera → OBS Camera path. It uses flat native controls rather
-than a dashboard of equal cards.
+The selected interface follows the “USB camera slate” direction in
+[`DESIGN.md`](../DESIGN.md): a wide graphite/gunmetal equipment console with an
+immersive dark title bar, a brand/status/Settings header, a warm signal panel,
+and one clear Device → Front Camera → OBS Camera path. It uses flat native
+controls rather than a dashboard of equal cards.
 
 The first viewport shows:
 
 - a written connection state and a semantic status indicator;
+- three cream route modules for Device → Front Camera → OBS Virtual Camera;
+- a full right-side Actions rail, lower Signal and Preview bays, an About rail,
+  and Help/About anchors in the footer;
 - the safe device name, source camera, output camera, transport, format, and
   session state;
 - a local-only 320 × 180 preview with a written preview status;
 - decoded and dropped frame counters;
-- Start camera, Stop, and Refresh actions;
-- notification-area access to Show, Start or Stop, Options, and Exit;
+- Start camera, Stop camera, and Refresh actions;
+- notification-area access to Show, Start camera, Stop camera, Options, and Exit;
 - an actionable message area for USB, OBS, and recovery guidance.
 
 Every state has text as well as color. `Enter` activates Start or Stop, and
-`Ctrl+R` refreshes status. Start is safety orange and keyboard reachable only
-after a current connected-and-idle status; during checks, transitions,
-streaming, and recovery it uses neutral disabled treatment. The form follows
-Windows display scaling and keeps the recovery action explicit. Minimize hides
-the form in the notification area by default while leaving the bridge active;
-the window X and tray Exit share the cleanup-confirming shutdown path.
+`Ctrl+R` refreshes status. Start is safety orange only after a current verified,
+connected, cleanup-safe idle status. When disconnected or otherwise unsafe, it
+is dark, muted, disabled, and unfocusable. The form follows Windows display
+scaling and keeps the recovery action explicit. Minimize hides the form in the
+notification area by default while leaving the bridge active; the window X and
+tray Exit share the cleanup-confirming shutdown path.
+
+## v1.0.0 release usage
+
+The v1.0.0 release bundle is available from
+<https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.0>. Download
+and extract it, run `Install.cmd` once, then open
+`dist\VideoCam\VideoCam.exe`. This is a release bundle, not a standalone
+one-file executable; `runtime\` and `src\` must remain beside the executable.
 
 ## Evidence
 
@@ -136,16 +151,17 @@ the window X and tray Exit share the cleanup-confirming shutdown path.
 | Physical USB OPD2203 engine run | ADB detected the tablet; `--probe` decoded one 1920×1080 H.264 frame to I420 with zero dropped frames. | Smoke proof only; not a latency or resource benchmark. |
 | OBS capture | FFmpeg opened `OBS Virtual Camera` at 1920×1080/30 and captured one frame. | Verifies the OBS backend path, not every future app launch. |
 | Offline test suite | 125 tests passed for the engine, lifecycle safety, preview transport, strict GUI protocol, output-pipe failure cleanup, and EOF cancellation; the native shell's separate self-test also passed. | Tests do not simulate a physical tablet or the OBS driver. |
-| Native build | The Windows build produced the verified 78,336-byte `VideoCam.exe`. | The artifact still relies on the repository runtime and source. |
+| Native build | The Windows build produced the verified 95,232-byte `VideoCam.exe` with FileVersion/ProductVersion `1.0.0.0`. | The artifact still relies on the repository runtime and source. |
 | Native self-test | `VideoCam.exe --self-test` completed successfully. | Covers root discovery and protocol fixtures, not a physical stream. |
-| Native GUI physical run | The exact app reached `STREAMING` with the physical tablet; its live 320 × 180 preview displayed the front-camera input, and the user manually confirmed Start and Stop. A camera-consumer smoke capture opened `OBS Virtual Camera` at 1920 × 1080/30. | Acceptance proof for the tested setup; not a long-duration or cross-device benchmark. |
+| Prior native GUI physical run | The exact app reached `STREAMING` with the physical tablet; its live 320 × 180 preview displayed the front-camera input, and the user manually confirmed Start and Stop. A camera-consumer smoke capture opened `OBS Virtual Camera` at 1920 × 1080/30. | Preserved acceptance proof for the tested setup; not a long-duration or cross-device benchmark, and not proof that the selected slate-console redesign was physically streamed. |
 | Preview overhead sample | One short local A/B run measured about 20.6% of one CPU core and 90.7 MiB working set with preview enabled, versus about 18.4% and 85.9 MiB with preview disabled. | Observed delta was about +2.2 percentage points of one core and +4.8 MiB; one local sample, not a general performance guarantee. |
-| Visual design review | The native surface follows the documented camera-slate composition, preview hierarchy, notification-area behavior, and accessibility rules. | The design record does not prove sustained tray use or future display environments. |
+| Selected slate-console visual review | The redesigned wide equipment-console render follows the documented dark title bar, route modules, Actions rail, Signal/Preview bays, About rail, Help/About footer, and accessibility rules. | Visual composition evidence only; the render was not physically streamed. |
 
 The engine smoke proof and the native GUI build/self-test are intentionally
-separate claims. The exact GUI Start path has now been physically exercised on
-the tested tablet and displayed a fresh preview frame; the user also confirmed
-the GUI Stop action. The app's Stop and window-close paths use bounded waits for
+separate claims. The prior GUI Start path was physically exercised on the tested
+tablet and displayed a fresh preview frame; the user also confirmed the GUI
+Stop action. The selected slate-console redesign has visual review evidence but
+has not been physically streamed. The app's Stop and window-close paths use bounded waits for
 known engine and cleanup helper processes, drain their redirected pipes, and
 require cleanup-confirming state before automatic close. A timeout produces a
 recovery warning; it does not authorize killing an unknown process or changing
