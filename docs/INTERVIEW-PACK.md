@@ -10,14 +10,15 @@ bridge into a claim of universal Android support.
 “VideoCam turns a OnePlus Pad OPD2203 front camera into an OBS Virtual Camera
 on Windows over physical USB. I kept the video engine in Python because it
 already owns the scrcpy, H.264, PyAV, NumPy, and pyvirtualcam path, then added
-a 95,232-byte native .NET Framework 4.8 WinForms shell, FileVersion/ProductVersion
-1.0.0.0, and a wide USB camera slate with a brand/status/Settings header, route
+a 99,840-byte native .NET Framework 4.8 WinForms shell, FileVersion/ProductVersion
+1.0.1.0, and a wide USB camera slate with a brand/status/Settings header, route
 modules, Actions rail, Signal/Preview bays, About rail, and Help/About footer.
 The design is intentionally narrow and fail-closed: it checks the USB device
 and hardware encoder, owns only its reverse mapping, redacts serials, and
 refuses to guess when cleanup is not verifiable. Prior physical GUI evidence
-includes a fresh 320 × 180 preview and user-confirmed Start/Stop; the selected
-slate render was visually reviewed but not physically streamed. The evidence
+includes a fresh 320 × 180 preview and user-confirmed Start/Stop; the
+redesigned/fixed build was visually reviewed but not physically streamed in
+this pass. The evidence
 does not claim a general performance benchmark or a standalone one-file
 executable.”
 
@@ -28,8 +29,8 @@ executable.”
 2. **Show the preconditions.** Run `Install.cmd`, connect one authorized
    OPD2203 with USB debugging enabled, and verify the separately installed OBS
    Virtual Camera registration with `Check-OBSVirtualCamera.cmd`.
-3. **Use the v1.0.0 bundle.** Download the Windows bundle from
-   <https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.0>, extract
+3. **Use the v1.0.1 bundle.** Download the Windows bundle from
+   <https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.1>, extract
    it, run `Install.cmd` once, then open `dist\VideoCam\VideoCam.exe`. Explain
    that this is a release bundle, not a standalone one-file executable: keep
    `runtime\` and `src\` beside the executable.
@@ -169,16 +170,16 @@ thermal, or long-duration drop-rate benchmark. One short local A/B sample
 observed about +2.2 percentage points of one CPU core and +4.8 MiB working set
 for the preview branch, but that is not a general performance result. The
 project does not prove support for another tablet, USB tethering on this
-firmware, or sustained same-cable SuperDisplay coexistence. The v1.0.0
-executable is a 95,232-byte release-bundle shell with FileVersion/ProductVersion
-`1.0.0.0`, not a standalone one-file installer.
+firmware, or sustained same-cable SuperDisplay coexistence. The v1.0.1
+executable is a 99,840-byte release-bundle shell with FileVersion/ProductVersion
+`1.0.1.0`, not a standalone one-file installer.
 
 ## Risk and tradeoff questions
 
 | Question | Direct answer |
 | --- | --- |
 | Why not support Wi-Fi as a fallback? | The requested camera path is physical USB and Wi-Fi adds another variable. SuperDisplay Wi-Fi is a practical display fallback, not VideoCam's video transport. |
-| Why not bundle Python into the EXE? | That would make distribution larger and duplicate the installed runtime. v1.0.0 is intentionally a release bundle; keep `runtime\` and `src\` beside the 95,232-byte shell. |
+| Why not bundle Python into the EXE? | That would make distribution larger and duplicate the installed runtime. v1.0.1 is intentionally a release bundle; keep `runtime\` and `src\` beside the 99,840-byte shell. |
 | Is zero dropped frames a performance result? | No. It is the count from one smoke probe. It is not a sustained or statistical benchmark. |
 | What happens if OBS is not installed? | The app can still show USB/device and engine diagnostics, but the stream cannot publish to an unregistered OBS Virtual Camera. The read-only check explains the missing registration. |
 | What happens if the tablet disconnects? | The engine cleans up and, for the CLI, can wait for reconnection. The GUI uses no-reconnect mode, reports the state, and preserves recovery information if cleanup cannot be verified. |
@@ -225,8 +226,8 @@ Get-Item .\dist\VideoCam\VideoCam.exe | Select-Object FullName,Length
 Start-Process .\dist\VideoCam\VideoCam.exe -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
 ```
 
-Expected evidence: the build emits the verified 95,232-byte
-`dist\VideoCam\VideoCam.exe` with FileVersion/ProductVersion `1.0.0.0`, and
+Expected evidence: the build emits the verified 99,840-byte
+`dist\VideoCam\VideoCam.exe` with FileVersion/ProductVersion `1.0.1.0`, and
 `--self-test` returns exit code 0. The build also validates the native shell's
 strict protocol and shutdown-safety seams. This does not substitute for
 another device or a long-duration performance test.

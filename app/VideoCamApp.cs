@@ -17,8 +17,8 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("VideoCam")]
 [assembly: System.Reflection.AssemblyProduct("VideoCam")]
 [assembly: System.Reflection.AssemblyDescription("Local OnePlus Pad USB camera bridge for OBS Virtual Camera")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.1.0")]
 
 namespace VideoCamApp
 {
@@ -316,48 +316,84 @@ namespace VideoCamApp
                 throw new InvalidDataException("The engine returned an unsupported status protocol version.");
             }
 
+            string state = RequiredString(root, "status", "status");
+            if (!string.Equals(state, "ready", StringComparison.Ordinal) &&
+                !string.Equals(state, "disconnected", StringComparison.Ordinal) &&
+                !string.Equals(state, "cleanup_pending", StringComparison.Ordinal) &&
+                !string.Equals(state, "error", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("The engine returned an unsupported status field.");
+            }
+            Dictionary<string, object> device = RequiredObject(root, "device", "status");
+            Dictionary<string, object> session = RequiredObject(root, "session", "status");
+            bool connected = RequiredBool(device, "connected", "status.device");
+            bool sessionActive = RequiredBool(session, "active", "status.session");
+            bool cleanupPending = RequiredBool(session, "cleanup_pending", "status.session");
+            if (string.Equals(state, "ready", StringComparison.Ordinal) && !connected)
+            {
+                throw new InvalidDataException("The engine returned a contradictory connected status.");
+            }
+            if (string.Equals(state, "disconnected", StringComparison.Ordinal) && connected)
+            {
+                throw new InvalidDataException("The engine returned a contradictory disconnected status.");
+            }
+
             EngineStatus status = new EngineStatus();
-            string state = StringValue(root, "status");
-            if (string.IsNullOrEmpty(state))
-            {
-                state = StringValue(root, "state");
-            }
-            if (!string.IsNullOrEmpty(state))
-            {
-                status.State = state;
-            }
-            status.Connected = BoolValue(root, "connected", false);
-            Dictionary<string, object> device = ObjectValue(root, "device");
-            if (device != null)
-            {
-                status.Connected = BoolValue(device, "connected", status.Connected);
-            }
-            Dictionary<string, object> session = ObjectValue(root, "session");
-            if (session != null)
-            {
-                status.SessionActive = BoolValue(session, "active", false);
-                status.CleanupPending = BoolValue(session, "cleanup_pending", false) ||
-                    BoolValue(session, "cleanupPending", false);
-            }
-            status.SessionActive = BoolValue(root, "session_active", status.SessionActive);
-            status.CleanupPending = BoolValue(root, "cleanup_pending", status.CleanupPending);
+            status.State = state;
+            status.Connected = connected;
+            status.SessionActive = sessionActive;
+            status.CleanupPending = cleanupPending;
             Dictionary<string, object> stats = ObjectValue(root, "stats");
             status.Decoded = IntValue(stats, "decoded", IntValue(root, "decoded", 0));
             status.Dropped = IntValue(stats, "dropped", IntValue(root, "dropped", 0));
             Dictionary<string, object> error = ObjectValue(root, "error");
             status.ErrorMessage = error == null ? StringValue(root, "error") : StringValue(error, "message");
-            if (string.Equals(status.State, "connected", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(status.State, "starting_stream", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(status.State, "streaming", StringComparison.OrdinalIgnoreCase))
-            {
-                status.Connected = true;
-            }
             if (string.Equals(status.State, "cleanup_pending", StringComparison.OrdinalIgnoreCase))
             {
                 status.CleanupPending = true;
             }
             status.ErrorMessage = string.IsNullOrEmpty(status.ErrorMessage) ? "" : SanitizeMessage(status.ErrorMessage);
             return status;
+        }
+
+        private static Dictionary<string, object> RequiredObject(
+            Dictionary<string, object> map,
+            string key,
+            string path)
+        {
+            object value;
+            if (map == null || !map.TryGetValue(key, out value) || !(value is Dictionary<string, object>))
+            {
+                throw new InvalidDataException("The engine returned a malformed " + path + " field.");
+            }
+            return (Dictionary<string, object>)value;
+        }
+
+        private static bool RequiredBool(
+            Dictionary<string, object> map,
+            string key,
+            string path)
+        {
+            object value;
+            if (map == null || !map.TryGetValue(key, out value) || !(value is bool))
+            {
+                throw new InvalidDataException("The engine returned a malformed " + path + " field.");
+            }
+            return (bool)value;
+        }
+
+        private static string RequiredString(
+            Dictionary<string, object> map,
+            string key,
+            string path)
+        {
+            object value;
+            if (map == null || !map.TryGetValue(key, out value) || !(value is string) ||
+                string.IsNullOrWhiteSpace((string)value))
+            {
+                throw new InvalidDataException("The engine returned a malformed " + path + " field.");
+            }
+            return (string)value;
         }
 
         internal static EngineEvent ParseEvent(string line)
@@ -1117,6 +1153,15 @@ namespace VideoCamApp
             }
         }
 
+        internal void ClearCleanupFailure()
+        {
+            lock (_gate)
+            {
+                _cleanupFailureRemembered = false;
+                _cleanupFailureReason = "";
+            }
+        }
+
         internal void Start(bool previewEnabled)
         {
             lock (_gate)
@@ -1787,13 +1832,14 @@ namespace VideoCamApp
             using (SolidBrush dark = new SolidBrush(Ink))
             using (Pen light = new Pen(Color.FromArgb(225, 218, 205), 2.0f))
             using (SolidBrush glass = new SolidBrush(Color.FromArgb(104, 109, 105)))
+            using (SolidBrush highlight = new SolidBrush(Color.FromArgb(225, 218, 205)))
             {
                 g.FillRectangle(dark, body);
                 g.DrawRectangle(light, body);
                 Rectangle lens = Rectangle.Inflate(body, -12, -12);
                 g.DrawEllipse(light, lens);
                 g.FillEllipse(glass, Rectangle.Inflate(lens, -8, -8));
-                g.FillEllipse(new SolidBrush(Color.FromArgb(225, 218, 205)), Rectangle.Inflate(lens, -17, -17));
+                g.FillEllipse(highlight, Rectangle.Inflate(lens, -17, -17));
             }
         }
 
@@ -1804,6 +1850,7 @@ namespace VideoCamApp
             using (SolidBrush dark = new SolidBrush(Ink))
             using (Pen light = new Pen(Color.FromArgb(231, 227, 218), 2.0f))
             using (Pen blade = new Pen(Color.FromArgb(231, 227, 218), 3.0f))
+            using (SolidBrush center = new SolidBrush(Color.FromArgb(231, 227, 218)))
             {
                 g.FillEllipse(dark, circle);
                 g.DrawEllipse(light, circle);
@@ -1811,7 +1858,7 @@ namespace VideoCamApp
                 g.DrawArc(blade, new Rectangle(inner.Left - 3, inner.Top - 7, inner.Width, inner.Height), 210, 150);
                 g.DrawArc(blade, new Rectangle(inner.Left + 9, inner.Top + 5, inner.Width, inner.Height), 330, 150);
                 g.DrawArc(blade, new Rectangle(inner.Left - 9, inner.Top + 8, inner.Width, inner.Height), 90, 150);
-                g.FillEllipse(new SolidBrush(Color.FromArgb(231, 227, 218)), circle.Left + size / 2 - 4, circle.Top + size / 2 - 4, 8, 8);
+                g.FillEllipse(center, circle.Left + size / 2 - 4, circle.Top + size / 2 - 4, 8, 8);
             }
         }
 
@@ -2146,6 +2193,7 @@ namespace VideoCamApp
             _sessionValue.Text = "Idle";
             SetStartButtonEnabled(false);
             _stopButton.Enabled = false;
+            SetRefreshButtonEnabled(false);
             BeginStatusPoll();
         }
 
@@ -2960,7 +3008,7 @@ namespace VideoCamApp
         {
             ShowSlateDialog(
                 "About VideoCam",
-                "VIDEOCAM  /  VERSION 1.0.0",
+                "VIDEOCAM  /  VERSION 1.0.1",
                 "VideoCam is a local Windows USB camera bridge for one tested device: the OnePlus Pad OPD2203.\n\n" +
                 "It routes the tablet front camera through physical USB ADB to the locally registered OBS Virtual Camera endpoint. " +
                 "Its optional 320×180 preview samples up to four frames per second and does not create a second camera stream.\n\n" +
@@ -3154,6 +3202,7 @@ namespace VideoCamApp
                 ResetPreview(_showPreview
                     ? "Waiting for the camera stream…"
                     : "Live preview is disabled. The OBS camera path remains unchanged.");
+                SetRefreshButtonEnabled(false);
                 _engine.Start(_showPreview);
                 SetStartButtonEnabled(false);
                 _stopButton.Enabled = true;
@@ -3175,6 +3224,7 @@ namespace VideoCamApp
             _safeStatusConfirmed = false;
             _statusCheckRequiredForStart = true;
             SetStartButtonEnabled(false);
+            SetRefreshButtonEnabled(false);
             _stopButton.Enabled = false;
             _statusIndicator.SetStatus("STOPPING", Amber);
             _signalPath.SetState(false, "Stopping");
@@ -3300,9 +3350,14 @@ namespace VideoCamApp
 
         private void BeginStatusPoll()
         {
-            if (_closing || _running || _engine.IsRunning) return;
+            if (_closing || _running || _engine.IsRunning)
+            {
+                SetRefreshButtonEnabled(false);
+                return;
+            }
             if (_statusQueryActive)
             {
+                SetRefreshButtonEnabled(false);
                 if (_closePending && _awaitingSafeStatusCheck)
                 {
                     _statusPollRerunPending = true;
@@ -3311,6 +3366,10 @@ namespace VideoCamApp
             }
             int generation = _statusPollGeneration;
             _statusQueryActive = true;
+            _safeStatusConfirmed = false;
+            _statusCheckRequiredForStart = true;
+            SetStartButtonEnabled(false);
+            SetRefreshButtonEnabled(false);
             ThreadPool.QueueUserWorkItem(delegate(object ignored)
             {
                 EngineStatus result = null;
@@ -3332,6 +3391,7 @@ namespace VideoCamApp
                         _statusPollRerunPending = false;
                         if (!StatusPollGate.CanApply(generation, _statusPollGeneration, _running, _engine.IsRunning))
                         {
+                            UpdateRefreshButtonState();
                             if (StatusPollGate.ShouldRerunFinalCheck(
                                 rerunRequired,
                                 _closePending,
@@ -3446,6 +3506,7 @@ namespace VideoCamApp
                     SetStartButtonEnabled(false);
                     _stopButton.Enabled = false;
                 }
+                UpdateRefreshButtonState();
                 if (_closePending && IsCleanupFailureCode(value.ErrorCode))
                 {
                     MarkShutdownBlocked(string.Equals(value.ErrorCode, "recovery_timeout", StringComparison.OrdinalIgnoreCase)
@@ -3467,6 +3528,7 @@ namespace VideoCamApp
                 _running = false;
                 _stopButton.Enabled = false;
                 SetStartButtonEnabled(false);
+                SetRefreshButtonEnabled(false);
                 _sessionValue.Text = _terminalCleanupConfirmed ? "Verifying" : "Recovery needed";
                 if (!_terminalCleanupConfirmed)
                 {
@@ -3492,6 +3554,7 @@ namespace VideoCamApp
             {
                 _running = true;
                 SetStartButtonEnabled(false);
+                SetRefreshButtonEnabled(false);
                 _stopButton.Enabled = false;
                 _statusIndicator.SetStatus("STOPPING", Amber);
                 _signalPath.SetState(false, "Stopping");
@@ -3541,9 +3604,18 @@ namespace VideoCamApp
                         ? "The final status check could not confirm safe cleanup."
                         : "The final status still reports pending cleanup.");
                 }
+                UpdateRefreshButtonState();
                 return;
             }
 
+            if (CleanupFailureMemory.ShouldClearAfterVerifiedStatus(status))
+            {
+                ClearCleanupFailure();
+                if (_closePending)
+                {
+                    _shutdownBlocked = false;
+                }
+            }
             if (CleanupFailureRemembered())
             {
                 _safeStatusConfirmed = false;
@@ -3559,6 +3631,7 @@ namespace VideoCamApp
                 {
                     MarkShutdownBlocked(CleanupFailureReason());
                 }
+                UpdateRefreshButtonState();
                 return;
             }
 
@@ -3581,9 +3654,11 @@ namespace VideoCamApp
                     _statusCheckRequiredForStart,
                     _safeStatusConfirmed,
                     _terminalEventPending,
-                    status));
+                    status,
+                    _statusQueryActive));
                 _stopButton.Enabled = false;
             }
+            UpdateRefreshButtonState();
             Color color = status.Connected ? Green : Muted;
             string text = status.Connected ? "CONNECTED" : "WAITING FOR USB";
             _statusIndicator.SetStatus(text, color);
@@ -3626,6 +3701,7 @@ namespace VideoCamApp
             _messageLabel.ForeColor = color == Red ? ErrorText : Muted;
             SetStartButtonEnabled(false);
             _stopButton.Enabled = _running || _engine.IsRunning;
+            SetRefreshButtonEnabled(false);
         }
 
         private void ApplyError(string message)
@@ -3638,6 +3714,7 @@ namespace VideoCamApp
             _messageLabel.ForeColor = ErrorText;
             SetStartButtonEnabled(false);
             _stopButton.Enabled = _engine.IsRunning;
+            UpdateRefreshButtonState();
             if (_closePending)
             {
                 MarkShutdownBlocked("The final status check could not confirm safe cleanup.");
@@ -3655,6 +3732,7 @@ namespace VideoCamApp
             _statusCheckRequiredForStart = true;
             SetStartButtonEnabled(false);
             _stopButton.Enabled = false;
+            UpdateRefreshButtonState();
             if (_closePending)
             {
                 MarkShutdownBlocked("The final status check could not confirm safe cleanup.");
@@ -3672,6 +3750,7 @@ namespace VideoCamApp
 
         private void SetStartButtonEnabled(bool enabled)
         {
+            if (_startButton == null) return;
             _startButton.Enabled = enabled;
             _startButton.BackColor = enabled ? Orange : Inset;
             _startButton.ForeColor = enabled ? Chassis : Muted;
@@ -3697,6 +3776,41 @@ namespace VideoCamApp
                 _messageLabel.Text = "READY — click Start camera";
                 _messageLabel.ForeColor = Muted;
             }
+        }
+
+        private void SetRefreshButtonEnabled(bool enabled)
+        {
+            if (_refreshButton == null) return;
+            _refreshButton.Enabled = enabled;
+            _refreshButton.BackColor = Inset;
+            _refreshButton.ForeColor = enabled ? Putty : Muted;
+            _refreshButton.Cursor = enabled ? Cursors.Hand : Cursors.Default;
+            _refreshButton.TabStop = enabled;
+            _refreshButton.FlatAppearance.BorderSize = enabled ? 2 : 1;
+            _refreshButton.FlatAppearance.BorderColor = enabled
+                ? Color.FromArgb(108, 116, 112)
+                : Color.FromArgb(92, 103, 103);
+            _refreshButton.FlatAppearance.MouseOverBackColor = enabled
+                ? Color.FromArgb(57, 64, 68)
+                : Inset;
+            _refreshButton.FlatAppearance.MouseDownBackColor = enabled
+                ? Color.FromArgb(29, 34, 37)
+                : Inset;
+            _refreshButton.AccessibleDescription = enabled
+                ? "Refresh device and cleanup status."
+                : "Refresh is unavailable while VideoCam is checking status or changing session state.";
+            _refreshButton.Invalidate();
+            RefreshTrayMenu();
+        }
+
+        private void UpdateRefreshButtonState()
+        {
+            SetRefreshButtonEnabled(RefreshState.CanEnable(
+                _closing,
+                _closePending,
+                _statusQueryActive,
+                _running,
+                _engine.IsRunning));
         }
 
         private static bool IsCleanupFailureCode(string code)
@@ -3729,6 +3843,13 @@ namespace VideoCamApp
             _cleanupFailureReason = JsonProtocol.SanitizeMessage(reason);
         }
 
+        private void ClearCleanupFailure()
+        {
+            _cleanupFailureRemembered = false;
+            _cleanupFailureReason = "";
+            _engine.ClearCleanupFailure();
+        }
+
         private void BeginShutdown()
         {
             if (_closePending) return;
@@ -3756,6 +3877,7 @@ namespace VideoCamApp
             }
             SetStartButtonEnabled(false);
             _stopButton.Enabled = false;
+            SetRefreshButtonEnabled(false);
             _statusIndicator.SetStatus("STOPPING", Amber);
             _signalPath.SetState(false, "Stopping");
             _sessionValue.Text = "Stopping";
@@ -3786,6 +3908,7 @@ namespace VideoCamApp
             _shutdownBlocked = true;
             SetStartButtonEnabled(false);
             _stopButton.Enabled = false;
+            SetRefreshButtonEnabled(false);
             _statusIndicator.SetStatus("CLEANUP NEEDED", Red);
             _signalPath.SetState(false, "Recovery needed");
             _sessionValue.Text = "Recovery needed";
@@ -3810,6 +3933,7 @@ namespace VideoCamApp
             _shutdownBlocked = false;
             _allowClose = true;
             SetStartButtonEnabled(false);
+            SetRefreshButtonEnabled(false);
             try
             {
                 BeginInvoke((MethodInvoker)delegate
@@ -3914,21 +4038,37 @@ namespace VideoCamApp
 
         private void OnKeyDown(object sender, KeyEventArgs args)
         {
-            if (args.KeyCode == Keys.Enter && _startButton.Enabled)
+            if (args.KeyCode == Keys.Enter)
             {
-                OnStartClicked(_startButton, EventArgs.Empty);
-                args.Handled = true;
+                Control focused = FindFocusedControl(this);
+                Button action = focused as Button;
+                if (KeyboardState.CanActivateFocusedAction(
+                    true,
+                    action != null,
+                    action != null && action.Enabled))
+                {
+                    action.PerformClick();
+                    args.Handled = true;
+                }
+                return;
             }
-            else if (args.KeyCode == Keys.Enter && _stopButton.Enabled)
-            {
-                OnStopClicked(_stopButton, EventArgs.Empty);
-                args.Handled = true;
-            }
-            else if (args.Control && args.KeyCode == Keys.R)
+            if (args.Control && args.KeyCode == Keys.R)
             {
                 BeginStatusPoll();
                 args.Handled = true;
             }
+        }
+
+        private static Control FindFocusedControl(Control parent)
+        {
+            if (parent == null) return null;
+            foreach (Control child in parent.Controls)
+            {
+                if (child.Focused) return child;
+                Control focused = FindFocusedControl(child);
+                if (focused != null) return focused;
+            }
+            return parent.Focused ? parent : null;
         }
 
         private void OnFormClosing(object sender, FormClosingEventArgs args)
@@ -3939,6 +4079,7 @@ namespace VideoCamApp
                 _statusPollGeneration++;
                 _pollTimer.Stop();
                 StopPreviewTimer();
+                SetRefreshButtonEnabled(false);
                 DisposeTrayResources();
                 _engine.Dispose();
                 return;
@@ -3967,6 +4108,7 @@ namespace VideoCamApp
             _statusPollGeneration++;
             _pollTimer.Stop();
             StopPreviewTimer();
+            SetRefreshButtonEnabled(false);
             DisposeTrayResources();
             _engine.Dispose();
         }
@@ -3986,6 +4128,27 @@ namespace VideoCamApp
             bool closing)
         {
             return rerunRequested && closePending && awaitingSafeStatusCheck && !closing;
+        }
+    }
+
+    internal static class RefreshState
+    {
+        internal static bool CanEnable(
+            bool closing,
+            bool closePending,
+            bool statusQueryActive,
+            bool running,
+            bool processRunning)
+        {
+            return !closing && !closePending && !statusQueryActive && !running && !processRunning;
+        }
+    }
+
+    internal static class KeyboardState
+    {
+        internal static bool CanActivateFocusedAction(bool enter, bool focusedAction, bool enabled)
+        {
+            return enter && focusedAction && enabled;
         }
     }
 
@@ -4011,6 +4174,11 @@ namespace VideoCamApp
             }
             return false;
         }
+
+        internal static bool ShouldClearAfterVerifiedStatus(EngineStatus status)
+        {
+            return SessionSafety.IsSafeStatus(status);
+        }
     }
 
     internal static class SessionSafety
@@ -4032,7 +4200,8 @@ namespace VideoCamApp
 
         internal static bool IsSafeStatus(EngineStatus status)
         {
-            if (status == null || status.CleanupPending || status.SessionActive)
+            if (status == null || status.CleanupPending || status.SessionActive ||
+                !string.IsNullOrEmpty(status.ErrorMessage))
             {
                 return false;
             }
@@ -4061,8 +4230,30 @@ namespace VideoCamApp
             bool terminalEventPending,
             EngineStatus status)
         {
+            return CanEnableStart(
+                closePending,
+                running,
+                processRunning,
+                statusCheckRequired,
+                safeStatusConfirmed,
+                terminalEventPending,
+                status,
+                false);
+        }
+
+        internal static bool CanEnableStart(
+            bool closePending,
+            bool running,
+            bool processRunning,
+            bool statusCheckRequired,
+            bool safeStatusConfirmed,
+            bool terminalEventPending,
+            EngineStatus status,
+            bool statusQueryActive)
+        {
             return !closePending && !running && !processRunning && !statusCheckRequired &&
-                !terminalEventPending && safeStatusConfirmed && status != null && status.Connected && IsSafeStatus(status);
+                !terminalEventPending && !statusQueryActive && safeStatusConfirmed &&
+                status != null && status.Connected && IsSafeStatus(status);
         }
 
         internal static bool CanCompleteShutdown(
@@ -4120,7 +4311,7 @@ namespace VideoCamApp
                 string root = RootLocator.Find(AppDomain.CurrentDomain.BaseDirectory);
                 RootLocator.Validate(root);
                 EngineStatus status = JsonProtocol.ParseStatus(
-                    "{\"version\":1,\"status\":\"connected\",\"device\":{\"connected\":true,\"name\":\"OnePlus Pad\",\"model\":\"OPD2203\",\"serial\":\"hidden\"},\"camera\":{\"source\":\"Front camera (Camera2)\"},\"session\":{\"active\":false,\"cleanup_pending\":false},\"error\":null}");
+                    "{\"version\":1,\"status\":\"ready\",\"device\":{\"connected\":true,\"name\":\"OnePlus Pad\",\"model\":\"OPD2203\",\"serial\":\"hidden\"},\"camera\":{\"source\":\"Front camera (Camera2)\"},\"session\":{\"active\":false,\"cleanup_pending\":false},\"error\":null}");
                 if (!status.Connected || status.CleanupPending) throw new InvalidDataException("Status fixture failed.");
                 EngineEvent streaming = JsonProtocol.ParseEvent(
                     "{\"version\":1,\"state\":\"streaming\",\"stats\":{\"decoded\":12,\"dropped\":1}}");
@@ -4187,6 +4378,38 @@ namespace VideoCamApp
                 }
                 catch (InvalidDataException) { fractionalStatusVersionRejected = true; }
                 if (!fractionalStatusVersionRejected) throw new InvalidDataException("Fractional status protocol version was accepted.");
+                bool malformedStatusRejected = false;
+                try
+                {
+                    JsonProtocol.ParseStatus(
+                        "{\"version\":1,\"device\":{\"connected\":true},\"session\":{\"active\":false,\"cleanup_pending\":false}} ");
+                }
+                catch (InvalidDataException) { malformedStatusRejected = true; }
+                if (!malformedStatusRejected) throw new InvalidDataException("Malformed status fields were accepted.");
+                bool malformedDeviceFlagRejected = false;
+                try
+                {
+                    JsonProtocol.ParseStatus(
+                        "{\"version\":1,\"status\":\"ready\",\"device\":{\"connected\":\"true\"},\"session\":{\"active\":false,\"cleanup_pending\":false}} ");
+                }
+                catch (InvalidDataException) { malformedDeviceFlagRejected = true; }
+                if (!malformedDeviceFlagRejected) throw new InvalidDataException("Malformed device status was accepted.");
+                foreach (string offSchemaState in new[] { "idle", "waiting_for_usb", "stopped", "connected", "streaming" })
+                {
+                    EngineStatus offSchemaStatus = null;
+                    try
+                    {
+                        offSchemaStatus = JsonProtocol.ParseStatus(
+                            "{\"version\":1,\"status\":\"" + offSchemaState + "\",\"device\":{\"connected\":true},\"session\":{\"active\":false,\"cleanup_pending\":false}}");
+                    }
+                    catch (InvalidDataException) { }
+                    if (offSchemaStatus != null)
+                    {
+                        if (CleanupFailureMemory.ShouldClearAfterVerifiedStatus(offSchemaStatus))
+                            throw new InvalidDataException("Off-schema status could clear cleanup failure memory.");
+                        throw new InvalidDataException("Off-schema status was accepted.");
+                    }
+                }
                 if (JsonProtocol.ParseEvent("{\"version\":\"1\",\"event\":\"state\",\"state\":\"ready\"}") != null)
                     throw new InvalidDataException("String event protocol version was accepted.");
                 if (JsonProtocol.ParseEvent("{\"version\":true,\"event\":\"state\",\"state\":\"ready\"}") != null)
@@ -4215,11 +4438,17 @@ namespace VideoCamApp
                     throw new InvalidDataException("Start was enabled before the required status check.");
                 if (SessionSafety.CanEnableStart(false, false, false, false, true, true, safe))
                     throw new InvalidDataException("Start was enabled while a terminal event was still pending.");
+                if (SessionSafety.CanEnableStart(false, false, false, false, true, false, safe, true))
+                    throw new InvalidDataException("Start was enabled while a status poll was active.");
                 if (!SessionSafety.CanEnableStart(false, false, false, false, true, false, safe))
                     throw new InvalidDataException("Verified idle status did not enable Start.");
                 EngineStatus disconnectedSafe = new EngineStatus { State = "disconnected", Connected = false };
                 if (SessionSafety.CanEnableStart(false, false, false, false, true, false, disconnectedSafe))
                     throw new InvalidDataException("Disconnected status enabled Start.");
+                EngineStatus currentFailure = new EngineStatus { State = "ready", Connected = true, ErrorMessage = "Current failure" };
+                if (SessionSafety.IsSafeStatus(currentFailure) ||
+                    CleanupFailureMemory.ShouldClearAfterVerifiedStatus(currentFailure))
+                    throw new InvalidDataException("A current status failure was masked as safe cleanup.");
                 if (!SessionSafety.CanCompleteShutdown(true, false, false, false, false, false, true, true, false))
                     throw new InvalidDataException("A safe status after engine exit did not permit shutdown.");
                 if (!SessionSafety.CanCompleteShutdown(true, false, false, false, false, false, false, true, false))
@@ -4251,8 +4480,23 @@ namespace VideoCamApp
                     throw new InvalidDataException("A prior cleanup failure was forgotten at close.");
                 if (SessionSafety.ShouldEnterBlockedShutdown(false))
                     throw new InvalidDataException("A clean idle close was blocked by prior-failure state.");
+                if (!CleanupFailureMemory.ShouldClearAfterVerifiedStatus(safe) ||
+                    CleanupFailureMemory.ShouldClearAfterVerifiedStatus(pending))
+                    throw new InvalidDataException("Cleanup failure memory did not clear only after verified cleanup.");
                 if (SessionSafety.CanCompleteShutdown(true, false, false, true, false, false, true, true, false))
                     throw new InvalidDataException("Prior cleanup failure permitted automatic shutdown.");
+                if (RefreshState.CanEnable(false, false, true, false, false) ||
+                    RefreshState.CanEnable(false, false, false, true, false) ||
+                    RefreshState.CanEnable(false, false, false, false, true) ||
+                    RefreshState.CanEnable(false, true, false, false, false) ||
+                    RefreshState.CanEnable(true, false, false, false, false) ||
+                    !RefreshState.CanEnable(false, false, false, false, false))
+                    throw new InvalidDataException("Refresh action state was incorrect.");
+                if (!KeyboardState.CanActivateFocusedAction(true, true, true) ||
+                    KeyboardState.CanActivateFocusedAction(true, false, true) ||
+                    KeyboardState.CanActivateFocusedAction(true, true, false) ||
+                    KeyboardState.CanActivateFocusedAction(false, true, true))
+                    throw new InvalidDataException("Enter did not stay with the focused enabled action.");
                 if (ContrastRatio(Color.FromArgb(35, 41, 45), Color.FromArgb(240, 138, 50)) < 4.5 ||
                     ContrastRatio(Color.FromArgb(255, 190, 184), Color.FromArgb(48, 55, 59)) < 4.5)
                     throw new InvalidDataException("Action or error text contrast is below 4.5:1.");

@@ -18,9 +18,9 @@ Wi-Fi, or expose a LAN video service.
 
 ## Windows app
 
-The v1.0.0 Windows release bundle is the recommended way to run VideoCam.
+The v1.0.1 Windows release bundle is the recommended way to run VideoCam.
 Download it from
-<https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.0>, extract
+<https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.1>, extract
 it, open a terminal in the extracted directory, and run:
 
 ```powershell
@@ -31,7 +31,15 @@ Install.cmd
 Run `Install.cmd` once before opening the app. This is a release bundle, not a
 standalone one-file executable: keep `runtime\` and `src\` beside
 `dist\VideoCam\VideoCam.exe`. The final native .NET Framework 4.8 WinForms
-shell is **95,232 bytes** with FileVersion/ProductVersion **1.0.0.0**.
+shell is **99,840 bytes** with FileVersion/ProductVersion **1.0.1.0**.
+
+The v1.0.1 patch contains six focused native-shell fixes: strict status
+validation; cleanup-memory recovery after a verified safe status; focused Enter
+behavior that activates only the enabled action with focus; Start gating while
+a status poll is active; truthful Refresh state while status or session work is
+in flight; and disposal of temporary GDI brushes. The redesigned/fixed build
+was not physically streamed in this pass; the physical run described below is
+prior acceptance evidence for the tested setup.
 
 For a source checkout, run `Install.cmd`, build with
 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-VideoCamApp.ps1`,
@@ -58,10 +66,12 @@ immersive dark title bar. It shows:
 - a notification-area menu with status, **Show VideoCam**, **Start camera** or
   **Stop camera**, **Options…**, and **Exit**.
 
-`Enter` activates Start or Stop, and `Ctrl+R` refreshes device status. Start is
-safety orange only after a current verified connected, cleanup-safe idle status.
-When disconnected or otherwise unsafe, Start is dark, muted, disabled, and
-unfocusable. Stop sends a strict version-1 cooperative command to the engine. The app waits for
+`Enter` activates the focused enabled action, and `Ctrl+R` refreshes device
+status. Start is safety orange only after a current verified connected,
+cleanup-safe idle status. When disconnected or otherwise unsafe, Start is dark,
+muted, disabled, and unfocusable. Refresh is enabled only while the app is idle;
+it stays disabled during status checks and session changes. Stop sends a strict
+version-1 cooperative command to the engine. The app waits for
 the terminal cleanup report, observes the known engine process exit, and runs
 a final status check before it treats the session as idle. If a USB disconnect
 leaves the owned process or reverse mapping unverifiable, the app keeps the
@@ -424,8 +434,8 @@ The verification record is intentionally bounded:
   Camera` at 1920x1080/30 and captured one frame. This is a smoke proof, not a
   latency or resource benchmark.
 - **Native GUI artifact:** the build script produced the verified
-  95,232-byte `dist\VideoCam\VideoCam.exe` with FileVersion/ProductVersion
-  `1.0.0.0`, and its `--self-test` completed successfully. The native surface
+  99,840-byte `dist\VideoCam\VideoCam.exe` with FileVersion/ProductVersion
+  `1.0.1.0`, and its `--self-test` completed successfully. The native surface
   was reviewed against [`DESIGN.md`](DESIGN.md). The artifact remains a shell
   that reuses the installed runtime and source.
 - **Prior GUI physical path:** with the tablet connected over physical USB, the
@@ -434,11 +444,11 @@ The verification record is intentionally bounded:
   A camera-consumer smoke capture also opened `OBS Virtual Camera` at
   1920×1080/30. This is preserved acceptance proof for the tested setup, not a
   long-duration or cross-device benchmark. It does not prove that the selected
-  slate-console redesign was physically streamed.
+  redesigned/fixed build was physically streamed in this pass.
 - **Selected slate-console render:** the redesigned wide equipment-console
   composition, dark title bar, route modules, Actions rail, Signal/Preview bays,
   About rail, and Help/About footer were reviewed visually. This render is not
-  physical camera-stream evidence.
+  physical camera-stream evidence for the redesigned/fixed build.
 - **Preview overhead sample:** in one short local A/B run, preview enabled
   measured about 20.6% of one CPU core and 90.7 MiB working set; preview
   disabled measured about 18.4% and 85.9 MiB. The observed delta was about

@@ -18,7 +18,7 @@ connection, stream, and recovery state.
 VideoCam provides a native Windows GUI and `.exe` for starting and monitoring
 the OPD2203 front-camera bridge. It publishes the camera as OBS Virtual Camera
 over a physical USB path, with minimal latency and resource use as design goals.
-The v1.0.0 GUI is a wide USB camera slate/equipment console with an immersive
+The v1.0.1 GUI is a wide USB camera slate/equipment console with an immersive
 dark title bar, brand/status/Settings header, three route modules, a right
 Actions rail, lower Signal and Preview bays, an About rail, and Help/About
 footer anchors. It also provides an optional local 320×180 preview sampled at
@@ -44,13 +44,13 @@ OPD2203 with a physical USB data cable and USB debugging enabled. OBS Studio's
 Virtual Camera driver is a separately installed and registered Windows
 component; OBS does not need to be open for VideoCam to remain useful for
 connection, device, stream, and diagnostic status. The GUI is packaged as a
-native `.exe` and reuses the installed local runtime. The final v1.0.0 native
-shell is 95,232 bytes with FileVersion/ProductVersion 1.0.0.0.
+native `.exe` and reuses the installed local runtime. The final v1.0.1 native
+shell is 99,840 bytes with FileVersion/ProductVersion 1.0.1.0.
 
-## v1.0.0 Release usage
+## v1.0.1 Release usage
 
-The v1.0.0 release bundle is available from
-<https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.0>. Download
+The v1.0.1 release bundle is available from
+<https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.1>. Download
 and extract it, run `Install.cmd` once, then open
 `dist\VideoCam\VideoCam.exe`. This is a release bundle, not a standalone
 one-file executable; `runtime\` and `src\` must remain beside the executable.
@@ -122,12 +122,13 @@ one-file executable; `runtime\` and `src\` must remain beside the executable.
   confirmed Start and Stop. This is acceptance evidence for the tested setup,
   not a long-duration benchmark.
 - The final native Windows build produced `dist\VideoCam\VideoCam.exe` at
-  95,232 bytes with FileVersion/ProductVersion 1.0.0.0. This is the
+  99,840 bytes with FileVersion/ProductVersion 1.0.1.0. This is the
   application shell; the installed Python runtime remains a separate
   dependency.
-- The selected slate-console render was reviewed as a visual artifact. It has
-  not been physically streamed, so the prior camera and preview evidence does
-  not establish physical streaming for this redesigned render.
+- The selected slate-console render was reviewed as a visual artifact. The
+  redesigned/fixed build has not been physically streamed in this pass, so the
+  prior camera and preview evidence does not establish physical streaming for
+  this build.
 - The final audit found no retained recovery state. If one appears in a later
   session, the conditional recovery behavior above applies.
 - One short local A/B sample measured about 20.6% of one CPU core and 90.7 MiB
