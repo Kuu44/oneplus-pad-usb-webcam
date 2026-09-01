@@ -1,5 +1,7 @@
 # VideoCam: OnePlus Pad Camera to OBS Virtual Camera
 
+![VideoCam USB camera slate interface reference](docs/assets/videocam-slate-reference.png)
+
 VideoCam is a small Windows USB camera bridge for the **front camera of a
 OnePlus Pad OPD2203**. It turns the tablet into a local `OBS Virtual Camera`
 by sending Camera2 H.264 video over physical USB ADB, decoding it on the PC,
