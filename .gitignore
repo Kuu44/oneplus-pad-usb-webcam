@@ -27,6 +27,10 @@ artifacts/
 dist/
 build/
 
+# Native Windows app build by-products
+app/*.exe
+app/*.pdb
+
 # Editors
 .idea/
 .vscode/

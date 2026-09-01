@@ -31,6 +31,7 @@ SERVER_VERSION = "3.3.3"
 SERVER_SHA256 = "7e70323ba7f259649dd4acce97ac4fefbae8102b2c6d91e2e7be613fd5354be0"
 REMOTE_SERVER_PATH = "/data/local/tmp/scrcpy-server.jar"
 SOCKET_PREFIX = "scrcpy_"
+TASKKILL_TIMEOUT_SECONDS = 10
 
 
 class SessionError(RuntimeError):
@@ -762,6 +763,7 @@ def stop_recorded_session(state_path: Path) -> bool:
                         stdin=subprocess.DEVNULL,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
+                        timeout=TASKKILL_TIMEOUT_SECONDS,
                         check=False,
                     )
                 except (OSError, subprocess.TimeoutExpired):

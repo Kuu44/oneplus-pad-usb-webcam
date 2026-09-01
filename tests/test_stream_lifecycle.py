@@ -10,6 +10,13 @@ from src.protocol import ProtocolError
 from src.session import CleanupReport, SessionConfig, SessionError, StreamDisconnected
 
 
+@pytest.fixture(autouse=True)
+def isolate_default_state(tmp_path, monkeypatch):
+    """Keep the physical machine's recovery file out of unit-test decisions."""
+
+    monkeypatch.setattr(videocam, "DEFAULT_STATE", tmp_path / "videocam-session.json")
+
+
 class ScriptedSocket:
     def __init__(self, *chunks):
         self.chunks = list(chunks)

@@ -276,6 +276,39 @@ def test_stop_recorded_session_scopes_taskkill_and_legacy_forward(tmp_path, monk
         call[0] and isinstance(call[0][0], list) and "taskkill.exe" in call[0][0] and "/PID" in call[0][0]
         for call in calls
     )
+    taskkill_call = next(
+        call for call in calls if call[0] and isinstance(call[0][0], list) and "taskkill.exe" in call[0][0]
+    )
+    assert taskkill_call[1]["timeout"] == session_module.TASKKILL_TIMEOUT_SECONDS
+
+
+def test_stop_recorded_session_retains_state_when_taskkill_times_out(tmp_path, monkeypatch):
+    state = tmp_path / "videocam-session.json"
+    state.write_text(
+        '{"owner": "VideoCam", "pid": 4242, "port": 45678, "serial": "private", "adb": "adb.exe", '
+        '"process_identity": {"executable": "adb.exe", "creation_time": 7}}',
+        encoding="utf-8",
+    )
+    taskkill_calls = []
+    monkeypatch.setattr(session_module, "run_adb", lambda *args, **kwargs: SimpleNamespace(returncode=0))
+    monkeypatch.setattr(session_module, "process_identity_state", lambda *_args: ProcessIdentityState.MATCH)
+
+    def timeout_taskkill(*args, **kwargs):
+        taskkill_calls.append((args, kwargs))
+        raise session_module.subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(session_module.subprocess, "run", timeout_taskkill)
+    original_is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: True if str(self) == "adb.exe" else original_is_file(self))
+
+    with pytest.raises(SessionError, match="could not start process cleanup"):
+        stop_recorded_session(state)
+
+    assert state.exists()
+    saved = json.loads(state.read_text(encoding="utf-8"))
+    assert saved.get("process_active", True) is True
+    assert len(taskkill_calls) == 1
+    assert taskkill_calls[0][1]["timeout"] == session_module.TASKKILL_TIMEOUT_SECONDS
 
 
 def test_stop_refuses_a_reused_pid_and_only_removes_scoped_state(tmp_path, monkeypatch):

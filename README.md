@@ -1,15 +1,84 @@
 # VideoCam: OnePlus Pad Camera to OBS Virtual Camera
 
-VideoCam turns the **front camera of a OnePlus Pad OPD2203** into a local
-`OBS Virtual Camera` on Windows. It uses a physical USB cable and Android
-Debug Bridge (ADB) to run the pinned scrcpy camera server, decode H.264 frames
-locally, and publish I420 frames through the pyvirtualcam OBS backend.
+VideoCam is a small Windows USB camera bridge for the **front camera of a
+OnePlus Pad OPD2203**. It turns the tablet into a local `OBS Virtual Camera`
+by sending Camera2 H.264 video over physical USB ADB, decoding it on the PC,
+and publishing I420 frames through the pyvirtualcam OBS backend.
 
-This is a narrow bridge for one tested tablet model, not a general Android
-camera solution. The supported environment is a Windows host, a OnePlus Pad
-OPD2203, an authorized USB debugging connection, and a separately installed
-OBS Virtual Camera driver. The project does not build an Android APK, mirror
-the tablet screen, use Wi-Fi, or expose a LAN video service.
+The repository now includes a native Windows control app. The app keeps the
+operator-facing surface small and quick while reusing the existing Python
+camera engine, so the video path has one implementation and one set of safety
+checks. It can also show an optional small local preview and can remain in the
+Windows notification area while the camera stays active. This is still a
+narrow bridge for one tested tablet model, not a general Android camera
+solution. It does not build an Android APK, mirror the tablet screen, use
+Wi-Fi, or expose a LAN video service.
+
+## Windows app
+
+The native app is the recommended way to run VideoCam on Windows after the
+runtime is installed:
+
+```powershell
+Install.cmd
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-VideoCamApp.ps1
+.\dist\VideoCam\VideoCam.exe
+```
+
+The current verified build emits a **78,336-byte native .NET Framework 4.8
+WinForms shell**. The shell intentionally reuses
+`runtime\.venv\Scripts\python.exe` and `src\` from the repository. It is not a
+standalone installer or self-contained executable yet; keep the repository
+runtime and source tree beside the build and run `Install.cmd` first.
+
+The app shows:
+
+- connection state with written labels such as `CONNECTED`, `STREAMING`,
+  `WAITING FOR USB`, and `CLEANUP NEEDED`;
+- the safe device name `OnePlus Pad OPD2203` without displaying the tablet
+  serial number;
+- source camera `Front camera (Camera2)` and output camera `OBS Virtual Camera`;
+- USB/ADB transport, 1920×1080 / 30 fps / H.264 format, session state, and
+  decoded/dropped frame counters;
+- an optional **320×180 live preview sampled at up to 4 fps**. The preview is
+  local to this PC, uses a small named memory map, and does not create a second
+  camera stream;
+- `Start camera`, `Stop`, and `Refresh` controls;
+- a notification-area menu with status, **Show VideoCam**, **Start camera** or
+  **Stop**, **Options…**, and **Exit**.
+
+`Enter` activates Start or Stop, and `Ctrl+R` refreshes device status. Stop
+sends a strict version-1 cooperative command to the engine. The app waits for
+the terminal cleanup report, observes the known engine process exit, and runs
+a final status check before it treats the session as idle. If a USB disconnect
+leaves the owned process or reverse mapping unverifiable, the app keeps the
+recovery state, disables Start, and tells you to reconnect the tablet and run
+`Stop-VideoCam.cmd`. Closing the window while a session is active follows the
+same cleanup-confirming path; a bounded wait that cannot prove cleanup leaves
+an explicit warning instead of silently closing. The app never performs global
+ADB cleanup. If an in-flight final status poll is invalidated by a close-state
+change, the app reruns that final check exactly once before deciding whether
+automatic close is safe. A cleanup timeout is remembered and carried into later
+Close decisions until safe cleanup is confirmed.
+
+The Start action now mirrors its real state. While the tablet status is still
+being checked, the engine is transitioning, or cleanup is unresolved, the
+button uses the neutral disabled treatment and cannot receive keyboard focus.
+After a verified connected-and-idle status, it becomes safety orange, receives
+focus, and the message reads `READY — click Start camera`. This keeps the
+button's color, enabled state, and actionability aligned.
+
+With **Minimize to notification area** enabled (the default), minimizing hides
+the window from the taskbar but leaves the camera bridge running. Double-click
+the tray icon or choose **Show VideoCam** to restore it. The window X and tray
+**Exit** both use the cleanup-confirming shutdown path; they do not bypass
+cleanup checks. **Options…** can change the minimize behavior and can enable or
+disable the preview while the camera is idle. Preview changes apply on the next
+Start.
+
+The command-line wrappers remain available for diagnostics and for systems
+that do not need the GUI. See [Diagnostics and options](#diagnostics-and-options)
+and [Safety and privacy boundaries](#safety-and-privacy-boundaries).
 
 ## What it does
 
@@ -24,6 +93,9 @@ OnePlus Pad Camera2
     -> contiguous NumPy I420 frame
     -> one-frame latest-value queue
     -> pyvirtualcam OBS backend
+    \-> optional 320x180 BGRA32 sample
+        -> local named memory map
+        -> native app preview (up to 4 fps)
 ```
 
 The default camera request is 1920x1080 at 30 frames per second. Width,
@@ -38,6 +110,8 @@ are fixed.
 - Windows with 64-bit CPython 3.12. The installer uses the `py` launcher when
   available and requires a 64-bit interpreter because the pinned PyAV wheel is
   for CPython 3.12 x64.
+- .NET Framework 4.8 for the native WinForms shell. The build uses the
+  Windows-installed framework compiler and does not download a GUI runtime.
 - `curl.exe` for the first install. Windows 10/11 normally includes it.
 - A OnePlus Pad OPD2203 with Developer options and USB debugging enabled.
 - A USB data cable. TCP/IP ADB serials are intentionally rejected.
@@ -76,14 +150,26 @@ Then run the check again.
 Unlock the tablet and accept its USB debugging prompt, then run:
 
 ```powershell
+# GUI path (after building the native shell)
+.\dist\VideoCam\VideoCam.exe
+
+# CLI path
 VideoCam.cmd
 ```
 
-VideoCam waits for exactly one authorized physical USB ADB device, verifies
+The GUI waits for exactly one authorized physical USB ADB device, verifies
 that its model is `OPD2203`, probes an explicit MediaTek hardware H.264
-encoder, and starts the front Camera2 stream. Press `Ctrl+C` to stop. By
-default, a dropped USB transport is cleaned up and the process waits for a
-safe reconnection. Use `--no-reconnect` to exit after the first disconnect.
+encoder, and starts the front Camera2 stream when you select **Start camera**.
+Select **Stop** to send the cooperative stop command and clean up the owned
+reverse mapping. The optional preview consumes already-decoded frames through
+a latest-value local channel and is isolated from the OBS path if preview
+access fails. Use **Refresh** to query connection and recovery status without
+starting a stream.
+
+The CLI waits for the same device and starts the same engine. Press `Ctrl+C`
+to stop. By default, a dropped USB transport is cleaned up and the process
+waits for a safe reconnection. Use `--no-reconnect` to exit after the first
+disconnect.
 
 If a session leaves recovery state behind, run:
 
@@ -102,6 +188,7 @@ These commands are useful when setting up or investigating a session:
 VideoCam.cmd --probe
 VideoCam.cmd --probe --width 1280 --height 720 --fps 30
 VideoCam.cmd --check-virtualcam
+VideoCam.cmd --status-json
 VideoCam.cmd --adb "C:/path/to/adb.exe"
 VideoCam.cmd --server "C:/path/to/scrcpy-server"
 VideoCam.cmd --wait-seconds 30
@@ -118,7 +205,18 @@ approved hardware encoder.
 explicit `adb.exe`; `--server` supplies the pinned `scrcpy-server` file and
 still requires its hash to match. `--wait-seconds 0` (the default) waits
 indefinitely for a device. `--bitrate` sets the H.264 bitrate in bits per
-second.
+second. The GUI's **Show live preview** option controls the optional preview;
+the engine's `--no-preview` switch disables that branch for GUI-mode runs.
+
+`--status-json` prints one serial-free JSON status line for the desktop app or
+other local tooling. `--gui-json` is the app's JSON-lines engine mode. Status
+and event objects use a strict integer `version` value of `1`; the control pipe
+accepts only a version-1 JSON object with `command: "stop"` and rejects
+malformed, missing, fractional, boolean, or unsupported versions. If the
+controller pipe reaches end-of-file, the engine cancels the session and closes
+its stream so a crashed or closed GUI does not orphan ADB or the virtual
+camera. The native shell owns the presentation and delegates device, stream,
+and cleanup decisions to this engine boundary.
 
 ### ADB resolution
 
@@ -143,6 +241,17 @@ ADB daemon that owns it and retry.
 For a non-standard OBS installation, set `VIDEOCAM_OBS_STUDIO` or
 `OBS_STUDIO_PATH` to its installation root before running the diagnostic. The
 registry check remains authoritative.
+
+## Related project notes
+
+- [SuperDisplay USB coexistence research](docs/SUPERDISPLAY-USB-COEXISTENCE.md)
+  explains why the installed SuperDisplay client is not currently a stable
+  same-cable companion and ranks safe experiments and fallbacks.
+- [Portfolio case study](docs/PORTFOLIO-CASE-STUDY.md) records the problem,
+  architecture, safety decisions, evidence, tradeoffs, and open validation
+  work.
+- [Interview pack](docs/INTERVIEW-PACK.md) contains a short pitch,
+  walkthrough, technical questions, and an evidence checklist.
 
 ## Safety and privacy boundaries
 
@@ -210,7 +319,22 @@ The Python package is intentionally small:
   instead of building latency.
 - `src/virtualcam.py` is the OBS registration and pyvirtualcam backend boundary.
 - `src/videocam.py` owns the CLI, reader thread, reconnect policy, and probe
-  mode.
+  mode, plus the serial-free status and JSON-lines control protocol used by
+  the desktop shell. The protocol is strict version 1, and controller-pipe
+  EOF cancels the engine session.
+- `app/VideoCamApp.cs` is the native .NET Framework 4.8 WinForms shell. It
+  renders the status surface, starts and stops the Python engine, and keeps
+  process output from exposing ADB identity details. It uses bounded waits for
+  the known engine/recovery child and its redirected output before deciding
+  whether shutdown is confirmed. It also owns the 320×180 preview reader and
+  the notification-area menu; the preview is best effort and never changes the
+  OBS camera path.
+- `src/preview.py` samples already-decoded frames into a fixed-size, two-slot
+  named memory map. The 4-fps branch is optional, bounded, and independent of
+  the latest-value I420 queue used by OBS.
+- `scripts/Build-VideoCamApp.ps1` compiles the shell to
+  `dist\VideoCam\VideoCam.exe` and runs its offline self-test. It does not
+  bundle Python, scrcpy, or OBS.
 
 ## Troubleshooting
 
@@ -277,13 +401,30 @@ driver.
 
 The verification record is intentionally bounded:
 
-- **Offline baseline:** 90 tests passed before the cleanup-only patches.
-- **Live tablet probe:** a 1920x1080 front-camera H.264 frame probe passed
-  before the cleanup-only patches.
-- **OBS backend:** OBS Virtual Camera was independently opened and captured.
-- **Latest revision end to end:** the tablet later disconnected, so the
-  combined tablet-to-scrcpy-to-PyAV-to-OBS path was not rerun on the latest
-  revision. This README makes no final end-to-end claim for that revision.
+- **Offline source verification:** 125 tests passed in the current
+  verification run for the engine, lifecycle safety, preview transport, GUI
+  protocol, and EOF cancellation. The native shell's own self-test also
+  passed. The suite does not replace a physical tablet or OBS check.
+- **Current engine smoke proof:** with the physical USB OnePlus Pad OPD2203
+  connected, ADB detected the tablet, `--probe` decoded one 1920x1080 H.264
+  frame into I420 with zero dropped frames, and FFmpeg opened `OBS Virtual
+  Camera` at 1920x1080/30 and captured one frame. This is a smoke proof, not a
+  latency or resource benchmark.
+- **Native GUI artifact:** the build script produced the verified
+  78,336-byte `dist\VideoCam\VideoCam.exe`, and its `--self-test` completed
+  successfully. The native surface was reviewed against [`DESIGN.md`](DESIGN.md).
+  The artifact remains a shell that reuses the installed runtime and source.
+- **GUI physical path:** with the tablet connected over physical USB, the exact
+  native app reached `STREAMING`; its live 320×180 preview displayed the
+  physical front-camera input, and the user manually confirmed Start and Stop.
+  A camera-consumer smoke capture also opened `OBS Virtual Camera` at
+  1920×1080/30. This is an acceptance proof for the tested setup, not a
+  long-duration or cross-device benchmark.
+- **Preview overhead sample:** in one short local A/B run, preview enabled
+  measured about 20.6% of one CPU core and 90.7 MiB working set; preview
+  disabled measured about 18.4% and 85.9 MiB. The observed delta was about
+  **+2.2 percentage points of one core and +4.8 MiB**. Treat this as one local
+  sample, not a general performance guarantee.
 
 ## Third-party notices and project licensing
 
