@@ -14,6 +14,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyTitle("VideoCam")]
+[assembly: System.Reflection.AssemblyProduct("VideoCam")]
+[assembly: System.Reflection.AssemblyDescription("Local OnePlus Pad USB camera bridge for OBS Virtual Camera")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+
 namespace VideoCamApp
 {
     internal static class Program
@@ -1446,21 +1452,154 @@ namespace VideoCamApp
         }
     }
 
+    internal sealed class SlatePanel : Panel
+    {
+        internal Color BorderColor = Color.FromArgb(9, 12, 14);
+        internal int BorderWidth = 2;
+
+        internal SlatePanel()
+        {
+            SetStyle(
+                ControlStyles.UserPaint |
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw,
+                true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (Pen border = new Pen(BorderColor, BorderWidth))
+            {
+                int inset = Math.Max(0, BorderWidth / 2);
+                e.Graphics.DrawRectangle(
+                    border,
+                    inset,
+                    inset,
+                    Math.Max(0, Width - BorderWidth),
+                    Math.Max(0, Height - BorderWidth));
+            }
+        }
+    }
+
+    internal sealed class SlateButton : Button
+    {
+        internal string DisplayText;
+
+        protected override AccessibleObject CreateAccessibilityInstance()
+        {
+            return new SlateButtonAccessibleObject(this);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Color fill = BackColor;
+            if (Enabled && ClientRectangle.Contains(PointToClient(Cursor.Position)))
+            {
+                fill = MouseButtons == MouseButtons.Left
+                    ? FlatAppearance.MouseDownBackColor
+                    : FlatAppearance.MouseOverBackColor;
+            }
+            e.Graphics.Clear(fill);
+            using (Pen border = new Pen(FlatAppearance.BorderColor, Math.Max(1, FlatAppearance.BorderSize)))
+            {
+                int inset = Math.Max(0, FlatAppearance.BorderSize / 2);
+                e.Graphics.DrawRectangle(
+                    border,
+                    inset,
+                    inset,
+                    Math.Max(0, Width - FlatAppearance.BorderSize),
+                    Math.Max(0, Height - FlatAppearance.BorderSize));
+            }
+            TextRenderer.DrawText(
+                e.Graphics,
+                string.IsNullOrEmpty(DisplayText) ? Text : DisplayText,
+                Font,
+                ClientRectangle,
+                ForeColor,
+                TextFormatFlags.HorizontalCenter |
+                TextFormatFlags.VerticalCenter |
+                TextFormatFlags.SingleLine |
+                TextFormatFlags.EndEllipsis);
+            if (Enabled && Focused && ShowFocusCues)
+            {
+                Rectangle focus = Rectangle.Inflate(ClientRectangle, -5, -5);
+                ControlPaint.DrawFocusRectangle(e.Graphics, focus, ForeColor, fill);
+            }
+        }
+
+        private sealed class SlateButtonAccessibleObject : Control.ControlAccessibleObject
+        {
+            private readonly SlateButton _owner;
+
+            internal SlateButtonAccessibleObject(SlateButton owner)
+                : base(owner)
+            {
+                _owner = owner;
+            }
+
+            public override string Name
+            {
+                get { return string.IsNullOrEmpty(_owner.AccessibleName) ? _owner.Text : _owner.AccessibleName; }
+                set { _owner.AccessibleName = value; }
+            }
+
+            public override string Description
+            {
+                get { return _owner.AccessibleDescription ?? ""; }
+            }
+
+            public override AccessibleRole Role
+            {
+                get { return AccessibleRole.PushButton; }
+            }
+
+            public override string DefaultAction
+            {
+                get { return "Press"; }
+            }
+
+            public override AccessibleStates State
+            {
+                get
+                {
+                    AccessibleStates state = base.State;
+                    if (!_owner.Enabled) state |= AccessibleStates.Unavailable;
+                    if (_owner.TabStop && _owner.Enabled) state |= AccessibleStates.Focusable;
+                    return state;
+                }
+            }
+
+            public override void DoDefaultAction()
+            {
+                if (_owner.Enabled) _owner.PerformClick();
+            }
+        }
+    }
+
     internal sealed class SignalPathControl : Control
     {
-        private readonly Color _panel = Color.FromArgb(232, 225, 211);
-        private readonly Color _line = Color.FromArgb(92, 101, 99);
-        private readonly Color _muted = Color.FromArgb(73, 82, 81);
-        private readonly Color _bright = Color.FromArgb(35, 41, 45);
-        private readonly Color _green = Color.FromArgb(114, 190, 123);
+        private static readonly Color Deep = Color.FromArgb(24, 29, 32);
+        private static readonly Color Bay = Color.FromArgb(31, 37, 40);
+        private static readonly Color Border = Color.FromArgb(7, 10, 12);
+        private static readonly Color Putty = Color.FromArgb(218, 209, 191);
+        private static readonly Color Ink = Color.FromArgb(20, 23, 24);
+        private static readonly Color MutedInk = Color.FromArgb(74, 77, 74);
+        private static readonly Color Ivory = Color.FromArgb(239, 235, 227);
+        private static readonly Color Muted = Color.FromArgb(170, 177, 174);
+        private static readonly Color Green = Color.FromArgb(116, 220, 121);
+        private static readonly Color Amber = Color.FromArgb(226, 180, 83);
+        private static readonly Color Red = Color.FromArgb(228, 108, 100);
         private bool _connected;
         private string _state = "Waiting for USB";
 
         internal SignalPathControl()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            BackColor = _panel;
+            BackColor = Deep;
             AccessibleName = "Video signal path";
+            AccessibleDescription = "Device to front camera to OBS Virtual Camera route. Waiting for USB.";
             AccessibleRole = AccessibleRole.Grouping;
         }
 
@@ -1468,6 +1607,7 @@ namespace VideoCamApp
         {
             _connected = connected;
             _state = state ?? "Waiting for USB";
+            AccessibleDescription = "Device to front camera to OBS Virtual Camera route. " + _state + ".";
             Invalidate();
         }
 
@@ -1476,52 +1616,203 @@ namespace VideoCamApp
             base.OnPaint(e);
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (Pen border = new Pen(Color.FromArgb(72, 82, 84)))
-            using (Pen path = new Pen(_connected ? _green : _line, 2.0f))
-            using (SolidBrush fill = new SolidBrush(_panel))
-            using (SolidBrush bright = new SolidBrush(_bright))
-            using (SolidBrush muted = new SolidBrush(_muted))
-                using (SolidBrush green = new SolidBrush(_connected ? _green : _line))
-            using (Font label = new Font("Segoe UI", 9.0f, FontStyle.Bold))
-            using (Font detail = new Font("Consolas", 8.0f, FontStyle.Regular))
+            g.Clear(Deep);
+            using (Pen outerBorder = new Pen(Border, 2.0f))
+            using (SolidBrush titleBrush = new SolidBrush(Ivory))
+            using (Font titleFont = new Font("Consolas", 12.0f, FontStyle.Bold))
             {
-                Rectangle bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-                g.FillRectangle(fill, bounds);
-                g.DrawRectangle(border, bounds);
-                int y = Height / 2 - 4;
-                int left = 92;
-                int right = Width - 92;
-                int middle = Width / 2;
-                g.DrawLine(path, left + 12, y, middle - 38, y);
-                g.DrawLine(path, middle + 38, y, right - 12, y);
-                DrawArrow(g, path, middle - 38, y);
-                DrawArrow(g, path, right - 12, y);
-                DrawNode(g, green, left, y);
-                DrawNode(g, green, middle, y);
-                DrawNode(g, green, right, y);
-                DrawCentered(g, "DEVICE", label, bright, left, 22);
-                DrawCentered(g, "FRONT CAMERA", label, bright, middle, 22);
-                DrawCentered(g, "OBS CAMERA", label, bright, right, 22);
-                DrawCentered(g, "OnePlus Pad OPD2203", detail, muted, left, Height - 32);
-                DrawCentered(g, "Front camera (Camera2)", detail, muted, middle, Height - 32);
-                DrawCentered(g, "OBS Virtual Camera", detail, muted, right, Height - 32);
-                using (SolidBrush stateBrush = new SolidBrush(_connected ? _green : _muted))
+                g.DrawRectangle(outerBorder, 1, 1, Math.Max(0, Width - 3), Math.Max(0, Height - 3));
+                int margin = 20;
+                int arrowSpace = 72;
+                int available = Width - (margin * 2) - (arrowSpace * 2);
+                int moduleWidth = Math.Max(180, available / 3);
+                int titleY = 20;
+                int cardY = 61;
+                int footerHeight = 55;
+                int footerY = Height - footerHeight - 18;
+                int cardHeight = Math.Max(92, footerY - cardY - 20);
+                string[] titles = { "DEVICE", "FRONT CAMERA", "OBS VIRTUAL CAMERA" };
+                string[] values = { "OnePlus Pad\nOPD2203", "Front camera\n(Camera2)", "OBS Virtual Camera" };
+                string[] footers = FooterText();
+                Color stateColor = StateColor();
+
+                for (int i = 0; i < 3; i++)
                 {
-                    g.DrawString(_state.ToUpperInvariant(), detail, stateBrush, new PointF(14, 10));
+                    int x = margin + i * (moduleWidth + arrowSpace);
+                    Rectangle card = new Rectangle(x, cardY, moduleWidth, cardHeight);
+                    Rectangle footer = new Rectangle(x, footerY, moduleWidth, footerHeight);
+                    DrawCentered(g, titles[i], titleFont, titleBrush, card.Left + card.Width / 2, titleY);
+                    DrawModule(g, card, i, values[i]);
+                    DrawFooter(g, footer, stateColor, footers[i]);
+                    if (i < 2)
+                    {
+                        DrawRouteArrow(g, card.Right + 16, card.Right + arrowSpace - 16, card.Top + card.Height / 2);
+                    }
                 }
             }
         }
 
-        private static void DrawNode(Graphics g, Brush brush, int x, int y)
+        private string[] FooterText()
         {
-            g.FillEllipse(brush, new Rectangle(x - 9, y - 9, 18, 18));
-            g.FillEllipse(Brushes.White, new Rectangle(x - 3, y - 3, 6, 6));
+            string state = (_state ?? "").ToLowerInvariant();
+            if (state.Contains("error") || state.Contains("action") || state.Contains("recovery") || state.Contains("cleanup"))
+            {
+                return new[] { "Device route needs attention.", "Source is not available.", "Output is not confirmed." };
+            }
+            if (state.Contains("stopping") || state.Contains("verifying"))
+            {
+                return new[] { "Device route is closing.", "Camera cleanup in progress.", "Output cleanup is being checked." };
+            }
+            if (state.Contains("starting") || state.Contains("connecting"))
+            {
+                return new[] { "Device identity verified.", "Starting the front camera…", "Opening the virtual camera…" };
+            }
+            if (state.Contains("streaming"))
+            {
+                return new[] { "Device connected over USB.", "Front camera is streaming.", "Virtual camera stream is active." };
+            }
+            if (_connected)
+            {
+                return new[] { "Device connected and ready.", "Front camera route selected.", "Output checked when Start runs." };
+            }
+            return new[]
+            {
+                "Waiting for authorized USB device.",
+                "Source waits for device verification.",
+                "Output checked when camera starts."
+            };
         }
 
-        private static void DrawArrow(Graphics g, Pen pen, int x, int y)
+        private Color StateColor()
         {
-            g.DrawLine(pen, x, y, x - 7, y - 5);
-            g.DrawLine(pen, x, y, x - 7, y + 5);
+            string state = (_state ?? "").ToLowerInvariant();
+            if (state.Contains("error") || state.Contains("action") || state.Contains("recovery") || state.Contains("cleanup")) return Red;
+            if (state.Contains("starting") || state.Contains("stopping") || state.Contains("verifying") || state.Contains("connecting")) return Amber;
+            return _connected ? Green : Muted;
+        }
+
+        private static void DrawModule(Graphics g, Rectangle bounds, int iconKind, string value)
+        {
+            using (SolidBrush fill = new SolidBrush(Putty))
+            using (Pen border = new Pen(Border, 2.0f))
+            using (SolidBrush ink = new SolidBrush(Ink))
+            using (Font valueFont = new Font("Consolas", 11.0f, FontStyle.Regular))
+            {
+                g.FillRectangle(fill, bounds);
+                g.DrawRectangle(border, bounds);
+                Rectangle iconBounds = new Rectangle(bounds.Left + 24, bounds.Top + 24, 72, Math.Max(58, bounds.Height - 48));
+                if (iconKind == 0) DrawTablet(g, iconBounds);
+                else if (iconKind == 1) DrawCamera(g, iconBounds);
+                else DrawObs(g, iconBounds);
+                RectangleF textBounds = new RectangleF(bounds.Left + 116, bounds.Top + 20, bounds.Width - 132, bounds.Height - 40);
+                using (StringFormat format = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString(value, valueFont, ink, textBounds, format);
+                }
+            }
+        }
+
+        private static void DrawFooter(Graphics g, Rectangle bounds, Color stateColor, string text)
+        {
+            using (SolidBrush fill = new SolidBrush(Bay))
+            using (Pen border = new Pen(Border, 1.5f))
+            using (SolidBrush state = new SolidBrush(stateColor))
+            using (SolidBrush copy = new SolidBrush(Ivory))
+            using (Font font = new Font("Segoe UI", 8.5f, FontStyle.Regular))
+            {
+                g.FillRectangle(fill, bounds);
+                g.DrawRectangle(border, bounds);
+                int cy = bounds.Top + bounds.Height / 2;
+                g.FillEllipse(state, new Rectangle(bounds.Left + 14, cy - 9, 18, 18));
+                using (Pen check = new Pen(Deep, 2.0f))
+                {
+                    if (stateColor == Green)
+                    {
+                        g.DrawLines(check, new[]
+                        {
+                            new Point(bounds.Left + 19, cy),
+                            new Point(bounds.Left + 23, cy + 4),
+                            new Point(bounds.Left + 29, cy - 5)
+                        });
+                    }
+                    else
+                    {
+                        g.DrawLine(check, bounds.Left + 23, cy - 4, bounds.Left + 23, cy + 4);
+                    }
+                }
+                RectangleF textBounds = new RectangleF(bounds.Left + 42, bounds.Top + 5, bounds.Width - 50, bounds.Height - 10);
+                using (StringFormat format = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter })
+                {
+                    g.DrawString(text, font, copy, textBounds, format);
+                }
+            }
+        }
+
+        private static void DrawRouteArrow(Graphics g, int left, int right, int y)
+        {
+            using (Pen pen = new Pen(Color.FromArgb(210, 211, 207), 5.0f))
+            using (SolidBrush brush = new SolidBrush(Color.FromArgb(210, 211, 207)))
+            {
+                int tip = Math.Max(left + 8, right);
+                g.DrawLine(pen, left, y, tip - 13, y);
+                g.FillPolygon(brush, new[]
+                {
+                    new Point(tip, y),
+                    new Point(tip - 17, y - 13),
+                    new Point(tip - 17, y + 13)
+                });
+            }
+        }
+
+        private static void DrawTablet(Graphics g, Rectangle bounds)
+        {
+            Rectangle body = new Rectangle(bounds.Left + 14, bounds.Top, Math.Max(38, bounds.Width - 28), bounds.Height);
+            using (SolidBrush dark = new SolidBrush(Ink))
+            using (SolidBrush screen = new SolidBrush(Color.FromArgb(201, 196, 184)))
+            using (Pen light = new Pen(Color.FromArgb(236, 232, 221), 1.5f))
+            {
+                g.FillRectangle(dark, body);
+                g.DrawRectangle(light, body);
+                Rectangle display = new Rectangle(body.Left + 5, body.Top + 9, body.Width - 10, body.Height - 18);
+                g.FillRectangle(screen, display);
+                g.DrawLine(light, body.Left + body.Width / 2 - 4, body.Top + 5, body.Left + body.Width / 2 + 4, body.Top + 5);
+                g.FillEllipse(Brushes.WhiteSmoke, body.Left + body.Width / 2 - 2, body.Bottom - 6, 4, 3);
+            }
+        }
+
+        private static void DrawCamera(Graphics g, Rectangle bounds)
+        {
+            int size = Math.Min(bounds.Width, bounds.Height);
+            Rectangle body = new Rectangle(bounds.Left + (bounds.Width - size) / 2, bounds.Top + (bounds.Height - size) / 2, size, size);
+            using (SolidBrush dark = new SolidBrush(Ink))
+            using (Pen light = new Pen(Color.FromArgb(225, 218, 205), 2.0f))
+            using (SolidBrush glass = new SolidBrush(Color.FromArgb(104, 109, 105)))
+            {
+                g.FillRectangle(dark, body);
+                g.DrawRectangle(light, body);
+                Rectangle lens = Rectangle.Inflate(body, -12, -12);
+                g.DrawEllipse(light, lens);
+                g.FillEllipse(glass, Rectangle.Inflate(lens, -8, -8));
+                g.FillEllipse(new SolidBrush(Color.FromArgb(225, 218, 205)), Rectangle.Inflate(lens, -17, -17));
+            }
+        }
+
+        private static void DrawObs(Graphics g, Rectangle bounds)
+        {
+            int size = Math.Min(bounds.Width, bounds.Height);
+            Rectangle circle = new Rectangle(bounds.Left + (bounds.Width - size) / 2, bounds.Top + (bounds.Height - size) / 2, size, size);
+            using (SolidBrush dark = new SolidBrush(Ink))
+            using (Pen light = new Pen(Color.FromArgb(231, 227, 218), 2.0f))
+            using (Pen blade = new Pen(Color.FromArgb(231, 227, 218), 3.0f))
+            {
+                g.FillEllipse(dark, circle);
+                g.DrawEllipse(light, circle);
+                Rectangle inner = Rectangle.Inflate(circle, -13, -13);
+                g.DrawArc(blade, new Rectangle(inner.Left - 3, inner.Top - 7, inner.Width, inner.Height), 210, 150);
+                g.DrawArc(blade, new Rectangle(inner.Left + 9, inner.Top + 5, inner.Width, inner.Height), 330, 150);
+                g.DrawArc(blade, new Rectangle(inner.Left - 9, inner.Top + 8, inner.Width, inner.Height), 90, 150);
+                g.FillEllipse(new SolidBrush(Color.FromArgb(231, 227, 218)), circle.Left + size / 2 - 4, circle.Top + size / 2 - 4, 8, 8);
+            }
         }
 
         private static void DrawCentered(Graphics g, string text, Font font, Brush brush, int center, int y)
@@ -1533,9 +1824,9 @@ namespace VideoCamApp
 
     internal sealed class LivePreviewControl : Control
     {
-        private static readonly Color PreviewPutty = Color.FromArgb(226, 216, 199);
-        private static readonly Color PreviewInk = Color.FromArgb(42, 48, 50);
-        private static readonly Color PreviewMuted = Color.FromArgb(78, 85, 83);
+        private static readonly Color PreviewPutty = Color.FromArgb(218, 209, 191);
+        private static readonly Color PreviewInk = Color.FromArgb(27, 30, 30);
+        private static readonly Color PreviewMuted = Color.FromArgb(77, 80, 76);
         private PreviewReader _reader;
         private string _placeholder = "Preview is optional\nand stays local to this PC.";
 
@@ -1599,25 +1890,38 @@ namespace VideoCamApp
             {
                 using (SolidBrush ink = new SolidBrush(PreviewInk))
                 using (SolidBrush muted = new SolidBrush(PreviewMuted))
-                using (Font heading = new Font("Segoe UI", 8.0f, FontStyle.Bold))
-                using (Font detail = new Font("Segoe UI", 8.0f, FontStyle.Regular))
+                using (Pen reticle = new Pen(PreviewInk, 1.5f))
+                using (Font detail = new Font("Segoe UI", 9.0f, FontStyle.Regular))
                 {
-                    g.DrawString("LOCAL PREVIEW", heading, ink, new PointF(15, 16));
                     string[] lines = _placeholder.Split(new[] { '\n' }, StringSplitOptions.None);
-                    float y = 66;
+                    float y = Height / 2.0f + 35;
                     for (int i = 0; i < lines.Length; i++)
                     {
                         SizeF size = g.MeasureString(lines[i], detail);
                         g.DrawString(lines[i], detail, muted, new PointF((Width - size.Width) / 2.0f, y));
                         y += 18;
                     }
+                    DrawCorner(g, reticle, 32, 30, 1, 1);
+                    DrawCorner(g, reticle, Width - 32, 30, -1, 1);
+                    DrawCorner(g, reticle, 32, Height - 30, 1, -1);
+                    DrawCorner(g, reticle, Width - 32, Height - 30, -1, -1);
+                    int cx = Width / 2;
+                    int cy = Height / 2 - 10;
+                    g.DrawLine(reticle, cx - 16, cy, cx + 16, cy);
+                    g.DrawLine(reticle, cx, cy - 16, cx, cy + 16);
                 }
             }
-            using (Pen border = new Pen(Color.FromArgb(110, 121, 115), 1.0f))
+            using (Pen border = new Pen(Color.FromArgb(8, 11, 12), 2.0f))
             {
                 Rectangle borderBounds = new Rectangle(0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
                 g.DrawRectangle(border, borderBounds);
             }
+        }
+
+        private static void DrawCorner(Graphics g, Pen pen, int x, int y, int dx, int dy)
+        {
+            g.DrawLine(pen, x, y, x + dx * 28, y);
+            g.DrawLine(pen, x, y, x, y + dy * 28);
         }
 
         private static Rectangle ZoomRectangle(Rectangle bounds, int sourceWidth, int sourceHeight)
@@ -1655,9 +1959,9 @@ namespace VideoCamApp
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             AccessibleRole = AccessibleRole.StatusBar;
             AccessibleName = "Connection status";
-            Font = new Font("Segoe UI", 9.0f, FontStyle.Bold);
+            Font = new Font("Consolas", 15.0f, FontStyle.Bold);
             ForeColor = Color.FromArgb(243, 240, 233);
-            Height = 28;
+            Height = 72;
         }
 
         internal void SetStatus(string text, Color color)
@@ -1674,29 +1978,37 @@ namespace VideoCamApp
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (SolidBrush dot = new SolidBrush(_color))
             using (SolidBrush text = new SolidBrush(ForeColor))
+            using (SolidBrush muted = new SolidBrush(Color.FromArgb(205, 207, 202)))
+            using (Font transport = new Font("Segoe UI", 9.0f, FontStyle.Bold))
             {
-                e.Graphics.FillEllipse(dot, new Rectangle(3, 8, 11, 11));
-                e.Graphics.DrawString(_text, Font, text, new PointF(22, 4));
+                e.Graphics.FillEllipse(dot, new Rectangle(10, 20, 28, 28));
+                e.Graphics.DrawEllipse(Pens.Black, new Rectangle(10, 20, 28, 28));
+                string statusText = _text.ToUpperInvariant();
+                e.Graphics.DrawString(statusText, Font, dot, new PointF(54, 15));
+                SizeF size = e.Graphics.MeasureString(statusText, Font);
+                e.Graphics.DrawString("PHYSICAL USB / ADB", transport, muted, new PointF(62 + size.Width, 22));
             }
         }
     }
 
     internal sealed class MainForm : Form
     {
-        private static readonly Color Chassis = Color.FromArgb(35, 41, 45);
-        private static readonly Color Inset = Color.FromArgb(48, 55, 59);
-        private static readonly Color Putty = Color.FromArgb(232, 225, 211);
-        private static readonly Color Muted = Color.FromArgb(167, 177, 174);
-        private static readonly Color Orange = Color.FromArgb(240, 138, 50);
-        private static readonly Color Amber = Color.FromArgb(228, 179, 78);
-        private static readonly Color Green = Color.FromArgb(114, 190, 123);
-        private static readonly Color Red = Color.FromArgb(224, 107, 100);
-        private static readonly Color ErrorText = Color.FromArgb(255, 190, 184);
+        private static readonly Color Chassis = Color.FromArgb(52, 58, 62);
+        private static readonly Color Deep = Color.FromArgb(24, 29, 32);
+        private static readonly Color Inset = Color.FromArgb(38, 44, 48);
+        private static readonly Color FrameEdge = Color.FromArgb(8, 11, 13);
+        private static readonly Color Putty = Color.FromArgb(218, 209, 191);
+        private static readonly Color Muted = Color.FromArgb(177, 184, 181);
+        private static readonly Color Orange = Color.FromArgb(255, 122, 8);
+        private static readonly Color Amber = Color.FromArgb(226, 180, 83);
+        private static readonly Color Green = Color.FromArgb(116, 220, 121);
+        private static readonly Color Red = Color.FromArgb(228, 108, 100);
+        private static readonly Color ErrorText = Color.FromArgb(255, 196, 190);
 
         private readonly string _root;
         private readonly EngineClient _engine;
-        private readonly StatusIndicator _statusIndicator;
-        private readonly SignalPathControl _signalPath;
+        private StatusIndicator _statusIndicator;
+        private SignalPathControl _signalPath;
         private LivePreviewControl _previewControl;
         private Label _previewStatusLabel;
         private Label _previewDiagnosticLabel;
@@ -1708,12 +2020,12 @@ namespace VideoCamApp
         private Label _transportValue;
         private Label _formatValue;
         private Label _sessionValue;
-        private readonly Label _decodedValue;
-        private readonly Label _droppedValue;
-        private readonly Label _messageLabel;
-        private readonly Button _startButton;
-        private readonly Button _stopButton;
-        private readonly Button _refreshButton;
+        private Label _decodedValue;
+        private Label _droppedValue;
+        private Label _messageLabel;
+        private Button _startButton;
+        private Button _stopButton;
+        private Button _refreshButton;
         private readonly System.Windows.Forms.Timer _pollTimer;
         private NotifyIcon _notifyIcon;
         private ContextMenuStrip _trayMenu;
@@ -1756,10 +2068,10 @@ namespace VideoCamApp
             _root = root;
             _engine = new EngineClient(root);
             _engine.EventReceived += OnEngineEvent;
-            Text = "VideoCam — USB camera bridge";
+            Text = "VideoCam";
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(760, 788);
-            ClientSize = new Size(860, 808);
+            MinimumSize = new Size(1180, 790);
+            ClientSize = new Size(1450, 960);
             BackColor = Chassis;
             ForeColor = Putty;
             Font = new Font("Segoe UI", 9.0f, FontStyle.Regular);
@@ -1773,107 +2085,57 @@ namespace VideoCamApp
             {
                 Dock = DockStyle.Fill,
                 BackColor = Chassis,
-                Padding = new Padding(26, 22, 26, 18),
+                Padding = new Padding(18),
                 ColumnCount = 1,
-                RowCount = 8
+                RowCount = 5
             };
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 208));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 132));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 104));
+            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 14));
             shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 14));
+            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 84));
             Controls.Add(shell);
 
-            Panel header = new Panel { Dock = DockStyle.Fill, BackColor = Chassis };
-            Label title = TextLabel("VIDEOCAM  /  USB CAMERA BRIDGE", 13, FontStyle.Bold, Putty);
-            title.Location = new Point(0, 0);
-            title.AutoSize = true;
-            title.TabIndex = 0;
-            header.Controls.Add(title);
-            Label subtitle = TextLabel("A calm, direct path from the OnePlus Pad front camera to your PC.", 9, FontStyle.Regular, Muted);
-            subtitle.Location = new Point(1, 25);
-            subtitle.AutoSize = true;
-            header.Controls.Add(subtitle);
-            Panel statusRail = new Panel { Dock = DockStyle.Right, Width = 300, BackColor = Chassis };
-            _statusIndicator = new StatusIndicator { Dock = DockStyle.Left, Width = 150, TabIndex = 1 };
-            statusRail.Controls.Add(_statusIndicator);
-            _refreshButton = ActionButton("Refresh", Chassis, Muted, 5);
-            _refreshButton.Dock = DockStyle.Right;
-            _refreshButton.Width = 98;
-            _refreshButton.Margin = new Padding(0);
-            _refreshButton.FlatAppearance.BorderColor = Color.FromArgb(92, 103, 103);
-            _refreshButton.Click += OnRefreshClicked;
-            _refreshButton.AccessibleName = "Refresh device status";
-            statusRail.Controls.Add(_refreshButton);
-            header.Controls.Add(statusRail);
-            shell.Controls.Add(header, 0, 0);
+            shell.Controls.Add(BuildHeader(), 0, 0);
 
-            Panel context = new Panel { Dock = DockStyle.Fill, BackColor = Chassis };
-            Label contextLabel = TextLabel("OPERATE  /  USB DEBUGGING", 8, FontStyle.Bold, Amber);
-            contextLabel.Location = new Point(0, 2);
-            contextLabel.AutoSize = true;
-            context.Controls.Add(contextLabel);
-            shell.Controls.Add(context, 0, 1);
-
-            _signalPath = new SignalPathControl { Dock = DockStyle.Fill, TabIndex = 2 };
-            shell.Controls.Add(_signalPath, 0, 2);
-
-            TableLayoutPanel previewSection = BuildPreviewSection();
-            shell.Controls.Add(previewSection, 0, 3);
-
-            TableLayoutPanel details = BuildDetails();
-            shell.Controls.Add(details, 0, 4);
-
-            FlowLayoutPanel actions = new FlowLayoutPanel
+            TableLayoutPanel content = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 BackColor = Chassis,
-                FlowDirection = FlowDirection.RightToLeft,
-                WrapContents = false,
-                Padding = new Padding(0, 8, 0, 0)
+                ColumnCount = 2,
+                RowCount = 2,
+                Margin = new Padding(0)
             };
-            _startButton = ActionButton("Start camera", Orange, Chassis, 3);
-            _startButton.Click += OnStartClicked;
-            _startButton.EnabledChanged += OnActionButtonEnabledChanged;
-            _startButton.AccessibleName = "Start camera bridge";
-            _stopButton = ActionButton("Stop", Inset, Putty, 4);
-            _stopButton.Click += OnStopClicked;
-            _stopButton.EnabledChanged += OnActionButtonEnabledChanged;
-            _stopButton.AccessibleName = "Stop camera bridge";
-            actions.Controls.Add(_stopButton);
-            actions.Controls.Add(_startButton);
-            shell.Controls.Add(actions, 0, 5);
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 77.3f));
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22.7f));
+            content.RowStyles.Add(new RowStyle(SizeType.Percent, 45.5f));
+            content.RowStyles.Add(new RowStyle(SizeType.Percent, 54.5f));
 
-            Panel messagePanel = new Panel { Dock = DockStyle.Fill, BackColor = Inset, Padding = new Padding(14, 9, 14, 8) };
-            _messageLabel = TextLabel("Connect the tablet with USB debugging enabled, then select Start camera.", 9, FontStyle.Regular, Muted);
-            _messageLabel.Dock = DockStyle.Fill;
-            _messageLabel.AutoEllipsis = true;
-            _messageLabel.TabIndex = 6;
-            messagePanel.Controls.Add(_messageLabel);
-            shell.Controls.Add(messagePanel, 0, 6);
+            _signalPath = new SignalPathControl { Dock = DockStyle.Fill, TabIndex = 2, Margin = new Padding(0, 0, 14, 14) };
+            content.Controls.Add(_signalPath, 0, 0);
 
-            TableLayoutPanel footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Chassis };
-            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            Label keyboard = TextLabel("Enter  Start / Stop     Ctrl+R  Refresh", 8, FontStyle.Regular, Muted);
-            keyboard.Dock = DockStyle.Fill;
-            keyboard.TextAlign = ContentAlignment.MiddleLeft;
-            footer.Controls.Add(keyboard, 0, 0);
-            Panel metrics = new Panel { Dock = DockStyle.Fill };
-            _decodedValue = TechnicalLabel("Decoded  0");
-            _decodedValue.Dock = DockStyle.Left;
-            _decodedValue.Width = 120;
-            _droppedValue = TechnicalLabel("Dropped  0");
-            _droppedValue.Dock = DockStyle.Right;
-            _droppedValue.Width = 110;
-            _droppedValue.TextAlign = ContentAlignment.MiddleRight;
-            metrics.Controls.Add(_decodedValue);
-            metrics.Controls.Add(_droppedValue);
-            footer.Controls.Add(metrics, 1, 0);
-            shell.Controls.Add(footer, 0, 7);
+            TableLayoutPanel lower = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Chassis,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0, 0, 14, 0)
+            };
+            lower.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43.5f));
+            lower.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56.5f));
+            lower.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            lower.Controls.Add(BuildSignalBay(), 0, 0);
+            Control preview = BuildPreviewSection();
+            preview.Margin = new Padding(14, 0, 0, 0);
+            lower.Controls.Add(preview, 1, 0);
+            content.Controls.Add(lower, 0, 1);
+
+            Control actionRail = BuildActionRail();
+            content.Controls.Add(actionRail, 1, 0);
+            content.SetRowSpan(actionRail, 2);
+            shell.Controls.Add(content, 0, 2);
+            shell.Controls.Add(BuildFooter(), 0, 4);
 
             InitializeTray();
             _pollTimer = new System.Windows.Forms.Timer { Interval = 1600 };
@@ -1885,6 +2147,318 @@ namespace VideoCamApp
             SetStartButtonEnabled(false);
             _stopButton.Enabled = false;
             BeginStatusPoll();
+        }
+
+        private Control BuildHeader()
+        {
+            SlatePanel header = new SlatePanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Deep,
+                BorderColor = FrameEdge,
+                BorderWidth = 2,
+                Padding = new Padding(6),
+                Margin = new Padding(0)
+            };
+            TableLayoutPanel grid = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Deep,
+                ColumnCount = 3,
+                RowCount = 1,
+                Margin = new Padding(0)
+            };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 310));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
+
+            Panel brand = new Panel { Dock = DockStyle.Fill, BackColor = Deep, Padding = new Padding(18, 2, 8, 0) };
+            Label title = TextLabel("VIDEOCAM", 26, FontStyle.Bold, Putty);
+            title.Font = new Font("Consolas", 26.0f, FontStyle.Bold);
+            title.Location = new Point(18, 3);
+            title.Size = new Size(260, 47);
+            title.AutoSize = false;
+            title.TabIndex = 0;
+            brand.Controls.Add(title);
+            Label subtitle = TextLabel("USB CAMERA SLATE", 13, FontStyle.Bold, Muted);
+            subtitle.Font = new Font("Consolas", 13.0f, FontStyle.Bold);
+            subtitle.Location = new Point(20, 52);
+            subtitle.Size = new Size(250, 27);
+            subtitle.AutoSize = false;
+            brand.Controls.Add(subtitle);
+            grid.Controls.Add(brand, 0, 0);
+
+            SlatePanel statusWell = new SlatePanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Inset,
+                BorderColor = FrameEdge,
+                BorderWidth = 2,
+                Padding = new Padding(12, 4, 12, 4),
+                Margin = new Padding(4, 0, 8, 0),
+                AccessibleName = "Camera bridge status"
+            };
+            _statusIndicator = new StatusIndicator { Dock = DockStyle.Top, Height = 54, TabIndex = 1 };
+            statusWell.Controls.Add(_statusIndicator);
+            _messageLabel = TextLabel("Connect the tablet with USB debugging enabled, then select Start camera.", 8, FontStyle.Regular, Muted);
+            _messageLabel.Dock = DockStyle.Bottom;
+            _messageLabel.Height = 22;
+            _messageLabel.AutoEllipsis = true;
+            _messageLabel.TabIndex = 6;
+            _messageLabel.AccessibleName = "Camera bridge message";
+            grid.Controls.Add(statusWell, 1, 0);
+
+            SlateButton settings = ConsoleButton("Settings", Inset, Putty, 2);
+            settings.DisplayText = "⚙  Settings";
+            settings.Dock = DockStyle.Fill;
+            settings.Margin = new Padding(8, 10, 10, 10);
+            settings.AccessibleName = "Settings";
+            settings.AccessibleDescription = "Open VideoCam options.";
+            settings.Click += delegate { ShowOptionsDialog(); };
+            grid.Controls.Add(settings, 2, 0);
+            header.Controls.Add(grid);
+            return header;
+        }
+
+        private Control BuildActionRail()
+        {
+            SlatePanel rail = new SlatePanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Deep,
+                BorderColor = FrameEdge,
+                BorderWidth = 2,
+                Padding = new Padding(2),
+                Margin = new Padding(0),
+                AccessibleName = "Camera actions"
+            };
+            TableLayoutPanel layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Deep,
+                ColumnCount = 1,
+                RowCount = 6,
+                Margin = new Padding(0)
+            };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 116));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 82));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 116));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 2));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            Label actionsTitle = SectionTitle("ACTIONS");
+            layout.Controls.Add(actionsTitle, 0, 0);
+
+            _startButton = ConsoleButton("Start camera", Orange, Deep, 3);
+            ((SlateButton)_startButton).DisplayText = "START CAMERA";
+            _startButton.Font = new Font("Consolas", 12.0f, FontStyle.Bold);
+            _startButton.Dock = DockStyle.Fill;
+            _startButton.Margin = new Padding(16, 12, 16, 10);
+            _startButton.Click += OnStartClicked;
+            _startButton.EnabledChanged += OnActionButtonEnabledChanged;
+            _startButton.AccessibleName = "Start camera";
+            _startButton.AccessibleDescription = "Start the local USB camera bridge.";
+            layout.Controls.Add(_startButton, 0, 1);
+
+            _refreshButton = ConsoleButton("Refresh", Inset, Putty, 4);
+            ((SlateButton)_refreshButton).DisplayText = "↻  Refresh";
+            _refreshButton.Font = new Font("Segoe UI Symbol", 11.0f, FontStyle.Regular);
+            _refreshButton.Dock = DockStyle.Fill;
+            _refreshButton.Margin = new Padding(16, 4, 16, 8);
+            _refreshButton.Click += OnRefreshClicked;
+            _refreshButton.AccessibleName = "Refresh";
+            _refreshButton.AccessibleDescription = "Refresh device and cleanup status.";
+            layout.Controls.Add(_refreshButton, 0, 2);
+
+            _stopButton = ConsoleButton("Stop camera", Inset, Putty, 5);
+            ((SlateButton)_stopButton).DisplayText = "STOP CAMERA";
+            _stopButton.Font = new Font("Consolas", 11.0f, FontStyle.Bold);
+            _stopButton.Dock = DockStyle.Fill;
+            _stopButton.Margin = new Padding(16, 8, 16, 14);
+            _stopButton.Click += OnStopClicked;
+            _stopButton.EnabledChanged += OnActionButtonEnabledChanged;
+            _stopButton.AccessibleName = "Stop camera";
+            _stopButton.AccessibleDescription = "Stop the camera bridge and perform scoped cleanup.";
+            layout.Controls.Add(_stopButton, 0, 3);
+
+            Panel separator = new Panel { Dock = DockStyle.Fill, BackColor = FrameEdge, Margin = new Padding(0) };
+            layout.Controls.Add(separator, 0, 4);
+            Panel about = new Panel { Dock = DockStyle.Fill, BackColor = Inset, Padding = new Padding(24, 20, 20, 18) };
+            TableLayoutPanel aboutLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Inset,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = new Padding(0)
+            };
+            aboutLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            aboutLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            Label aboutTitle = TextLabel("ABOUT", 11, FontStyle.Bold, Putty);
+            aboutTitle.Font = new Font("Consolas", 11.0f, FontStyle.Bold);
+            aboutTitle.Dock = DockStyle.Fill;
+            aboutTitle.AutoSize = false;
+            aboutTitle.TextAlign = ContentAlignment.MiddleLeft;
+            aboutLayout.Controls.Add(aboutTitle, 0, 0);
+            Label aboutCopy = TextLabel(
+                "VideoCam routes the OnePlus Pad front camera over physical USB to the local OBS Virtual Camera endpoint.\n\n" +
+                "Start the camera after the device is verified. The optional preview stays local and does not create a second stream.",
+                10,
+                FontStyle.Regular,
+                Putty);
+            aboutCopy.Dock = DockStyle.Fill;
+            aboutCopy.AutoSize = false;
+            aboutCopy.TextAlign = ContentAlignment.TopLeft;
+            aboutCopy.AccessibleName = "About VideoCam summary";
+            aboutLayout.Controls.Add(aboutCopy, 0, 1);
+            about.Controls.Add(aboutLayout);
+            layout.Controls.Add(about, 0, 5);
+            rail.Controls.Add(layout);
+            return rail;
+        }
+
+        private Control BuildSignalBay()
+        {
+            SlatePanel bay = new SlatePanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Deep,
+                BorderColor = FrameEdge,
+                BorderWidth = 2,
+                Padding = new Padding(2),
+                Margin = new Padding(0),
+                AccessibleName = "Signal details"
+            };
+            TableLayoutPanel layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Deep,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = new Padding(0)
+            };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.Controls.Add(SectionTitle("SIGNAL"), 0, 0);
+
+            TableLayoutPanel rows = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Putty,
+                ColumnCount = 2,
+                RowCount = 7,
+                Padding = new Padding(18, 8, 18, 10),
+                Margin = new Padding(0)
+            };
+            rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+            rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+            for (int i = 0; i < 7; i++) rows.RowStyles.Add(new RowStyle(SizeType.Percent, 14.285f));
+            AddSignalRow(rows, 0, "Resolution:", "1920×1080", out _formatValue);
+            Label frameRate;
+            AddSignalRow(rows, 1, "Frame Rate:", "30 FPS", out frameRate);
+            Label codec;
+            AddSignalRow(rows, 2, "Codec:", "H.264", out codec);
+            AddSignalRow(rows, 3, "Pixel Format:", "I420", out _transportValue);
+            AddSignalRow(rows, 4, "Decoded Frames:", "0", out _decodedValue);
+            AddSignalRow(rows, 5, "Dropped Frames:", "0", out _droppedValue);
+            Label previewRate;
+            AddSignalRow(rows, 6, "Local Preview:", "≤4 FPS", out previewRate);
+            _decodedValue.AccessibleName = "Decoded frames";
+            _droppedValue.AccessibleName = "Dropped frames";
+            layout.Controls.Add(rows, 0, 1);
+            bay.Controls.Add(layout);
+            return bay;
+        }
+
+        private static void AddSignalRow(TableLayoutPanel rows, int row, string labelText, string valueText, out Label valueLabel)
+        {
+            Label label = TextLabel(labelText, 10, FontStyle.Regular, Color.FromArgb(35, 38, 37));
+            label.Font = new Font("Consolas", 10.0f, FontStyle.Regular);
+            label.Dock = DockStyle.Fill;
+            label.AutoSize = false;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            label.Margin = new Padding(2, 0, 2, row == 3 ? 6 : 0);
+            rows.Controls.Add(label, 0, row);
+            valueLabel = TextLabel(valueText, 11, FontStyle.Regular, Color.FromArgb(28, 31, 30));
+            valueLabel.Font = new Font("Consolas", 11.0f, FontStyle.Regular);
+            valueLabel.Dock = DockStyle.Fill;
+            valueLabel.AutoSize = false;
+            valueLabel.TextAlign = ContentAlignment.MiddleRight;
+            valueLabel.Margin = new Padding(2, 0, 2, row == 3 ? 6 : 0);
+            rows.Controls.Add(valueLabel, 1, row);
+        }
+
+        private Control BuildFooter()
+        {
+            SlatePanel footer = new SlatePanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Deep,
+                BorderColor = FrameEdge,
+                BorderWidth = 2,
+                Padding = new Padding(16, 12, 16, 12),
+                Margin = new Padding(0)
+            };
+            SlateButton help = ConsoleButton("Help", Inset, Putty, 6);
+            help.DisplayText = "ⓘ  Help";
+            help.Width = 150;
+            help.Dock = DockStyle.Left;
+            help.AccessibleName = "Help";
+            help.AccessibleDescription = "Open USB camera setup and recovery help.";
+            help.Click += delegate { ShowHelpDialog(); };
+            footer.Controls.Add(help);
+            SlateButton about = ConsoleButton("About", Inset, Putty, 7);
+            about.DisplayText = "ⓘ  About";
+            about.Width = 150;
+            about.Dock = DockStyle.Right;
+            about.AccessibleName = "About";
+            about.AccessibleDescription = "Open VideoCam version and scope information.";
+            about.Click += delegate { ShowAboutDialog(); };
+            footer.Controls.Add(about);
+            _messageLabel.Dock = DockStyle.Fill;
+            _messageLabel.AutoSize = false;
+            _messageLabel.TextAlign = ContentAlignment.MiddleCenter;
+            _messageLabel.Padding = new Padding(18, 0, 18, 0);
+            footer.Controls.Add(_messageLabel);
+            footer.Controls.SetChildIndex(help, 0);
+            footer.Controls.SetChildIndex(about, 1);
+            footer.Controls.SetChildIndex(_messageLabel, 2);
+            return footer;
+        }
+
+        private static Label SectionTitle(string text)
+        {
+            Label title = TextLabel(text, 11, FontStyle.Bold, Putty);
+            title.Font = new Font("Consolas", 11.0f, FontStyle.Bold);
+            title.Dock = DockStyle.Fill;
+            title.AutoSize = false;
+            title.TextAlign = ContentAlignment.MiddleLeft;
+            title.Padding = new Padding(20, 0, 0, 0);
+            title.Margin = new Padding(0);
+            return title;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            TryEnableImmersiveDarkTitleBar();
+        }
+
+        private void TryEnableImmersiveDarkTitleBar()
+        {
+            if (!IsHandleCreated) return;
+            int enabled = 1;
+            try
+            {
+                int result = DwmSetWindowAttribute(Handle, 20, ref enabled, sizeof(int));
+                if (result != 0)
+                {
+                    DwmSetWindowAttribute(Handle, 19, ref enabled, sizeof(int));
+                }
+            }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
         }
 
         private void InitializeTray()
@@ -1995,65 +2569,107 @@ namespace VideoCamApp
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyIcon(IntPtr iconHandle);
 
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, ref int value, int valueSize);
+
         private TableLayoutPanel BuildPreviewSection()
         {
             TableLayoutPanel section = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
-                BackColor = Chassis,
-                ColumnCount = 2,
-                RowCount = 1,
-                Padding = new Padding(0, 5, 0, 5)
+                BackColor = Deep,
+                ColumnCount = 1,
+                RowCount = 3,
+                Padding = new Padding(2),
+                Margin = new Padding(0),
+                AccessibleName = "Local preview bay"
             };
-            section.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 338));
             section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            section.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             section.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            section.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+
+            Panel heading = new Panel { Dock = DockStyle.Fill, BackColor = Deep, Margin = new Padding(0) };
+            Label title = SectionTitle("PREVIEW");
+            title.Dock = DockStyle.Left;
+            title.Width = 160;
+            heading.Controls.Add(title);
+            Label previewSpec = TextLabel("LOCAL  ·  320×180  ·  ≤4 FPS", 8, FontStyle.Bold, Muted);
+            previewSpec.Font = new Font("Consolas", 8.0f, FontStyle.Bold);
+            previewSpec.Dock = DockStyle.Right;
+            previewSpec.Width = 230;
+            previewSpec.AutoSize = false;
+            previewSpec.TextAlign = ContentAlignment.MiddleRight;
+            previewSpec.Padding = new Padding(0, 0, 16, 0);
+            heading.Controls.Add(previewSpec);
+            section.Controls.Add(heading, 0, 0);
 
             Panel frame = new Panel
             {
                 Dock = DockStyle.Fill,
                 BackColor = Putty,
-                Padding = new Padding(9),
+                Padding = new Padding(0),
+                Margin = new Padding(0),
                 AccessibleName = "Live preview well"
             };
             _previewControl = new LivePreviewControl { Dock = DockStyle.Fill };
-            _previewControl.SetPlaceholder("Preview is optional\nand stays local to this PC.");
+            _previewControl.SetPlaceholder("Preview will appear when the camera starts.");
             frame.Controls.Add(_previewControl);
-            section.Controls.Add(frame, 0, 0);
+            section.Controls.Add(frame, 0, 1);
 
             Panel copy = new Panel
             {
                 Dock = DockStyle.Fill,
                 BackColor = Inset,
-                Padding = new Padding(18, 12, 18, 10),
+                Padding = new Padding(12, 4, 12, 4),
+                Margin = new Padding(0),
                 AccessibleName = "Live preview status"
             };
-            Label heading = TextLabel("LIVE PREVIEW", 8, FontStyle.Bold, Amber);
-            heading.Dock = DockStyle.Top;
-            heading.Height = 22;
-            copy.Controls.Add(heading);
-            _previewStatusLabel = TechnicalLabel("Optional · local only");
-            _previewStatusLabel.Dock = DockStyle.Top;
-            _previewStatusLabel.Height = 34;
+            TableLayoutPanel copyLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Inset,
+                ColumnCount = 2,
+                RowCount = 1,
+                Margin = new Padding(0)
+            };
+            copyLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            copyLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 95));
+            TableLayoutPanel previewCopy = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Inset,
+                ColumnCount = 1,
+                RowCount = 2,
+                Margin = new Padding(0)
+            };
+            previewCopy.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+            previewCopy.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            _previewStatusLabel = TechnicalLabel("Preview idle · camera path unaffected");
+            _previewStatusLabel.Dock = DockStyle.Fill;
             _previewStatusLabel.ForeColor = Muted;
             _previewStatusLabel.AccessibleName = "Preview status";
-            copy.Controls.Add(_previewStatusLabel);
+            previewCopy.Controls.Add(_previewStatusLabel, 0, 0);
             _previewDiagnosticLabel = TextLabel(
-                "The preview stays on this PC and samples four frames per second.\n" +
-                "It does not create another camera stream or change the OBS path.",
+                "Optional local view. It does not create another camera stream.",
                 8,
                 FontStyle.Regular,
                 Muted);
             _previewDiagnosticLabel.Dock = DockStyle.Fill;
             _previewDiagnosticLabel.AutoSize = false;
-            _previewDiagnosticLabel.TextAlign = ContentAlignment.TopLeft;
+            _previewDiagnosticLabel.TextAlign = ContentAlignment.MiddleLeft;
             _previewDiagnosticLabel.AutoEllipsis = true;
             _previewDiagnosticLabel.AccessibleName = "Preview diagnostics";
-            copy.Controls.Add(_previewDiagnosticLabel);
-            copy.Controls.SetChildIndex(heading, 0);
-            copy.Controls.SetChildIndex(_previewStatusLabel, 1);
-            copy.Controls.SetChildIndex(_previewDiagnosticLabel, 2);
-            section.Controls.Add(copy, 1, 0);
+            previewCopy.Controls.Add(_previewDiagnosticLabel, 0, 1);
+            copyLayout.Controls.Add(previewCopy, 0, 0);
+            _sessionValue = TechnicalLabel("SESSION  Idle");
+            _sessionValue.Dock = DockStyle.Fill;
+            _sessionValue.TextAlign = ContentAlignment.MiddleRight;
+            _sessionValue.ForeColor = Muted;
+            _sessionValue.AccessibleName = "Session state";
+            copyLayout.Controls.Add(_sessionValue, 1, 0);
+            copy.Controls.Add(copyLayout);
+            section.Controls.Add(copy, 0, 2);
 
             _previewTimer = new System.Windows.Forms.Timer { Interval = 250 };
             _previewTimer.Tick += OnPreviewTick;
@@ -2129,22 +2745,36 @@ namespace VideoCamApp
 
         private static Button ActionButton(string text, Color back, Color fore, int tabIndex)
         {
-            Button button = new Button
+            Button button = ConsoleButton(text, back, fore, tabIndex);
+            button.Width = text == "Refresh" ? 98 : 132;
+            button.Height = 36;
+            button.Margin = new Padding(0, 0, 10, 0);
+            return button;
+        }
+
+        private static SlateButton ConsoleButton(string text, Color back, Color fore, int tabIndex)
+        {
+            SlateButton button = new SlateButton
             {
                 Text = text,
-                Width = text == "Refresh" ? 98 : 132,
-                Height = 36,
                 FlatStyle = FlatStyle.Flat,
                 BackColor = back,
                 ForeColor = fore,
-                Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                Font = new Font("Segoe UI", 10.0f, FontStyle.Regular),
                 TabIndex = tabIndex,
                 UseVisualStyleBackColor = false,
-                Margin = new Padding(0, 0, 10, 0)
+                Margin = new Padding(0),
+                Cursor = Cursors.Hand,
+                AccessibleRole = AccessibleRole.PushButton
             };
-            button.FlatAppearance.BorderSize = 1;
-            button.FlatAppearance.BorderColor = back == Chassis ? Color.FromArgb(92, 103, 103) : back;
-            button.Cursor = Cursors.Hand;
+            button.FlatAppearance.BorderSize = 2;
+            button.FlatAppearance.BorderColor = Color.FromArgb(7, 10, 12);
+            button.FlatAppearance.MouseOverBackColor = back == Orange
+                ? Color.FromArgb(255, 143, 35)
+                : Color.FromArgb(57, 64, 68);
+            button.FlatAppearance.MouseDownBackColor = back == Orange
+                ? Color.FromArgb(224, 101, 0)
+                : Color.FromArgb(29, 34, 37);
             return button;
         }
 
@@ -2155,6 +2785,21 @@ namespace VideoCamApp
 
         private void OnActionButtonEnabledChanged(object sender, EventArgs args)
         {
+            Button button = sender as Button;
+            if (button != null)
+            {
+                button.TabStop = button.Enabled;
+                button.Cursor = button.Enabled ? Cursors.Hand : Cursors.Default;
+                if (!button.Enabled)
+                {
+                    button.ForeColor = Muted;
+                }
+                else if (ReferenceEquals(button, _stopButton))
+                {
+                    button.ForeColor = Putty;
+                }
+                button.Invalidate();
+            }
             RefreshTrayMenu();
         }
 
@@ -2294,6 +2939,90 @@ namespace VideoCamApp
             else if (!_hiddenInTray)
             {
                 StartPreviewTimer();
+            }
+        }
+
+        private void ShowHelpDialog()
+        {
+            ShowSlateDialog(
+                "VideoCam Help",
+                "HELP / USB CAMERA ROUTE",
+                "1. Connect the OnePlus Pad OPD2203 with a physical USB data cable.\n" +
+                "2. Unlock the tablet and enable USB debugging for this PC.\n" +
+                "3. Select Refresh. Start camera becomes available only after VideoCam verifies a safe connected state.\n" +
+                "4. Select Stop camera before disconnecting the tablet.\n\n" +
+                "If VideoCam reports CLEANUP NEEDED, reconnect the same tablet and run Stop-VideoCam.cmd from the VideoCam folder. " +
+                "VideoCam performs scoped cleanup and does not stop global ADB state.",
+                "USB setup and scoped recovery help");
+        }
+
+        private void ShowAboutDialog()
+        {
+            ShowSlateDialog(
+                "About VideoCam",
+                "VIDEOCAM  /  VERSION 1.0.0",
+                "VideoCam is a local Windows USB camera bridge for one tested device: the OnePlus Pad OPD2203.\n\n" +
+                "It routes the tablet front camera through physical USB ADB to the locally registered OBS Virtual Camera endpoint. " +
+                "Its optional 320×180 preview samples up to four frames per second and does not create a second camera stream.\n\n" +
+                "OBS Virtual Camera is a separately installed local component. VideoCam does not claim broad Android, Wi-Fi, or performance compatibility.",
+                "VideoCam version and supported local scope");
+        }
+
+        private void ShowSlateDialog(string title, string headingText, string bodyText, string accessibleDescription)
+        {
+            using (Form dialog = new Form())
+            using (TableLayoutPanel layout = new TableLayoutPanel())
+            {
+                dialog.Text = title;
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MinimizeBox = false;
+                dialog.MaximizeBox = false;
+                dialog.ShowInTaskbar = false;
+                dialog.AutoScaleMode = AutoScaleMode.Dpi;
+                dialog.BackColor = Chassis;
+                dialog.ForeColor = Putty;
+                dialog.ClientSize = new Size(590, 350);
+                dialog.Padding = new Padding(16);
+                dialog.AccessibleName = title;
+                dialog.AccessibleDescription = accessibleDescription;
+
+                layout.Dock = DockStyle.Fill;
+                layout.BackColor = Deep;
+                layout.Padding = new Padding(22, 18, 22, 18);
+                layout.ColumnCount = 1;
+                layout.RowCount = 3;
+                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+                layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+
+                Label heading = TextLabel(headingText, 14, FontStyle.Bold, Putty);
+                heading.Font = new Font("Consolas", 14.0f, FontStyle.Bold);
+                heading.Dock = DockStyle.Fill;
+                heading.AutoSize = false;
+                heading.TextAlign = ContentAlignment.MiddleLeft;
+                layout.Controls.Add(heading, 0, 0);
+
+                Label body = TextLabel(bodyText, 9, FontStyle.Regular, Putty);
+                body.Dock = DockStyle.Fill;
+                body.AutoSize = false;
+                body.TextAlign = ContentAlignment.TopLeft;
+                body.Padding = new Padding(0, 10, 10, 0);
+                body.AccessibleName = accessibleDescription;
+                layout.Controls.Add(body, 0, 1);
+
+                Button close = ConsoleButton("Close", Inset, Putty, 0);
+                close.Width = 112;
+                close.Dock = DockStyle.Right;
+                close.DialogResult = DialogResult.OK;
+                close.AccessibleName = "Close";
+                Panel closeRow = new Panel { Dock = DockStyle.Fill, BackColor = Deep };
+                closeRow.Controls.Add(close);
+                layout.Controls.Add(closeRow, 0, 2);
+                dialog.Controls.Add(layout);
+                dialog.AcceptButton = close;
+                dialog.CancelButton = close;
+                dialog.ShowDialog(this);
             }
         }
 
@@ -2656,8 +3385,8 @@ namespace VideoCamApp
             }
             if (value.Decoded >= 0) _decoded = value.Decoded;
             if (value.Dropped >= 0) _dropped = value.Dropped;
-            _decodedValue.Text = "Decoded  " + _decoded.ToString();
-            _droppedValue.Text = "Dropped  " + _dropped.ToString();
+            _decodedValue.Text = _decoded.ToString();
+            _droppedValue.Text = _dropped.ToString();
             if (string.Equals(value.State, "stats", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(value.State))
             {
                 return;
@@ -2787,8 +3516,8 @@ namespace VideoCamApp
             _state = status.State;
             if (status.Decoded > 0) _decoded = status.Decoded;
             if (status.Dropped > 0) _dropped = status.Dropped;
-            _decodedValue.Text = "Decoded  " + _decoded.ToString();
-            _droppedValue.Text = "Dropped  " + _dropped.ToString();
+            _decodedValue.Text = _decoded.ToString();
+            _droppedValue.Text = _dropped.ToString();
             bool safe = SessionSafety.IsSafeStatus(status);
             if (!safe)
             {
@@ -3333,7 +4062,7 @@ namespace VideoCamApp
             EngineStatus status)
         {
             return !closePending && !running && !processRunning && !statusCheckRequired &&
-                !terminalEventPending && safeStatusConfirmed && IsSafeStatus(status);
+                !terminalEventPending && safeStatusConfirmed && status != null && status.Connected && IsSafeStatus(status);
         }
 
         internal static bool CanCompleteShutdown(
@@ -3474,7 +4203,7 @@ namespace VideoCamApp
                     throw new InvalidDataException("A closing form requested a status poll rerun.");
                 if (StatusPollGate.ShouldRerunFinalCheck(false, true, true, false))
                     throw new InvalidDataException("An idle status poll created an unrequested rerun.");
-                EngineStatus safe = new EngineStatus { State = "ready" };
+                EngineStatus safe = new EngineStatus { State = "ready", Connected = true };
                 if (!SessionSafety.IsSafeStatus(safe)) throw new InvalidDataException("Safe status was rejected.");
                 EngineStatus pending = new EngineStatus { State = "cleanup_pending", CleanupPending = true };
                 if (SessionSafety.IsSafeStatus(pending)) throw new InvalidDataException("Pending cleanup status was accepted.");
@@ -3488,6 +4217,9 @@ namespace VideoCamApp
                     throw new InvalidDataException("Start was enabled while a terminal event was still pending.");
                 if (!SessionSafety.CanEnableStart(false, false, false, false, true, false, safe))
                     throw new InvalidDataException("Verified idle status did not enable Start.");
+                EngineStatus disconnectedSafe = new EngineStatus { State = "disconnected", Connected = false };
+                if (SessionSafety.CanEnableStart(false, false, false, false, true, false, disconnectedSafe))
+                    throw new InvalidDataException("Disconnected status enabled Start.");
                 if (!SessionSafety.CanCompleteShutdown(true, false, false, false, false, false, true, true, false))
                     throw new InvalidDataException("A safe status after engine exit did not permit shutdown.");
                 if (!SessionSafety.CanCompleteShutdown(true, false, false, false, false, false, false, true, false))

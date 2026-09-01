@@ -16,25 +16,34 @@ Wi-Fi, or expose a LAN video service.
 
 ## Windows app
 
-The native app is the recommended way to run VideoCam on Windows after the
-runtime is installed:
+The v1.0.0 Windows release bundle is the recommended way to run VideoCam.
+Download it from
+<https://github.com/Kuu44/oneplus-pad-usb-webcam/releases/tag/v1.0.0>, extract
+it, open a terminal in the extracted directory, and run:
 
 ```powershell
 Install.cmd
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-VideoCamApp.ps1
 .\dist\VideoCam\VideoCam.exe
 ```
 
-The current verified build emits a **78,336-byte native .NET Framework 4.8
-WinForms shell**. The shell intentionally reuses
-`runtime\.venv\Scripts\python.exe` and `src\` from the repository. It is not a
-standalone installer or self-contained executable yet; keep the repository
-runtime and source tree beside the build and run `Install.cmd` first.
+Run `Install.cmd` once before opening the app. This is a release bundle, not a
+standalone one-file executable: keep `runtime\` and `src\` beside
+`dist\VideoCam\VideoCam.exe`. The final native .NET Framework 4.8 WinForms
+shell is **95,232 bytes** with FileVersion/ProductVersion **1.0.0.0**.
 
-The app shows:
+For a source checkout, run `Install.cmd`, build with
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Build-VideoCamApp.ps1`,
+then open `dist\VideoCam\VideoCam.exe`.
 
-- connection state with written labels such as `CONNECTED`, `STREAMING`,
-  `WAITING FOR USB`, and `CLEANUP NEEDED`;
+The selected interface is a wide USB camera slate/equipment console with an
+immersive dark title bar. It shows:
+
+- a brand, written status, and Settings header with connection state labels such
+  as `CONNECTED`, `STREAMING`, `WAITING FOR USB`, and `CLEANUP NEEDED`;
+- three route modules that make the `Device -> Front Camera -> OBS Virtual
+  Camera` path explicit;
+- a full right-side Actions rail, lower Signal and Preview bays, an About rail,
+  and Help/About anchors in the footer;
 - the safe device name `OnePlus Pad OPD2203` without displaying the tablet
   serial number;
 - source camera `Front camera (Camera2)` and output camera `OBS Virtual Camera`;
@@ -43,12 +52,14 @@ The app shows:
 - an optional **320×180 live preview sampled at up to 4 fps**. The preview is
   local to this PC, uses a small named memory map, and does not create a second
   camera stream;
-- `Start camera`, `Stop`, and `Refresh` controls;
+- `Start camera`, `Stop camera`, and `Refresh` controls;
 - a notification-area menu with status, **Show VideoCam**, **Start camera** or
-  **Stop**, **Options…**, and **Exit**.
+  **Stop camera**, **Options…**, and **Exit**.
 
-`Enter` activates Start or Stop, and `Ctrl+R` refreshes device status. Stop
-sends a strict version-1 cooperative command to the engine. The app waits for
+`Enter` activates Start or Stop, and `Ctrl+R` refreshes device status. Start is
+safety orange only after a current verified connected, cleanup-safe idle status.
+When disconnected or otherwise unsafe, Start is dark, muted, disabled, and
+unfocusable. Stop sends a strict version-1 cooperative command to the engine. The app waits for
 the terminal cleanup report, observes the known engine process exit, and runs
 a final status check before it treats the session as idle. If a USB disconnect
 leaves the owned process or reverse mapping unverifiable, the app keeps the
@@ -411,15 +422,21 @@ The verification record is intentionally bounded:
   Camera` at 1920x1080/30 and captured one frame. This is a smoke proof, not a
   latency or resource benchmark.
 - **Native GUI artifact:** the build script produced the verified
-  78,336-byte `dist\VideoCam\VideoCam.exe`, and its `--self-test` completed
-  successfully. The native surface was reviewed against [`DESIGN.md`](DESIGN.md).
-  The artifact remains a shell that reuses the installed runtime and source.
-- **GUI physical path:** with the tablet connected over physical USB, the exact
-  native app reached `STREAMING`; its live 320×180 preview displayed the
+  95,232-byte `dist\VideoCam\VideoCam.exe` with FileVersion/ProductVersion
+  `1.0.0.0`, and its `--self-test` completed successfully. The native surface
+  was reviewed against [`DESIGN.md`](DESIGN.md). The artifact remains a shell
+  that reuses the installed runtime and source.
+- **Prior GUI physical path:** with the tablet connected over physical USB, the
+  exact native app reached `STREAMING`; its live 320×180 preview displayed the
   physical front-camera input, and the user manually confirmed Start and Stop.
   A camera-consumer smoke capture also opened `OBS Virtual Camera` at
-  1920×1080/30. This is an acceptance proof for the tested setup, not a
-  long-duration or cross-device benchmark.
+  1920×1080/30. This is preserved acceptance proof for the tested setup, not a
+  long-duration or cross-device benchmark. It does not prove that the selected
+  slate-console redesign was physically streamed.
+- **Selected slate-console render:** the redesigned wide equipment-console
+  composition, dark title bar, route modules, Actions rail, Signal/Preview bays,
+  About rail, and Help/About footer were reviewed visually. This render is not
+  physical camera-stream evidence.
 - **Preview overhead sample:** in one short local A/B run, preview enabled
   measured about 20.6% of one CPU core and 90.7 MiB working set; preview
   disabled measured about 18.4% and 85.9 MiB. The observed delta was about
